@@ -10,7 +10,6 @@ const BEHAVIOR_GRAPH_NODE_VARIABLE = preload("uid://bup4fdlymdgmo")
 @onready var h_box_container: HBoxContainer = %HBoxContainer
 @onready var decorator_tree: BehaviorGraphDecoratorTree = %DecoratorTree
 
-var decorator_button: Button
 var placeholder_regex := RegEx.new()
 
 func _on_node_set() -> void:
@@ -25,38 +24,6 @@ func _on_node_set() -> void:
 
 	node.conditions_changed.connect(_on_conditions_changed)
 	set_node_color("BeGraph/colors/node_colors/%s" % node.node_category)
-	
-	if node.supports_decorator():
-		decorator_button = Button.new()
-		decorator_button.flat = true
-		decorator_button.toggle_mode = true
-		decorator_button.icon = load("res://addons/BeGraph/Icons/star_icon.svg")
-		get_titlebar_hbox().add_child(decorator_button)
-		get_titlebar_hbox().move_child(decorator_button, -2)
-		decorator_button.toggled.connect(func(t): 
-			decorator_tree.visible = t
-			reset_size.call_deferred()
-			)
-		decorator_tree.setup(node)
-		if not node.decorator_changed.is_connected(_update_decorator_button_visual):
-			node.decorator_changed.connect(_update_decorator_button_visual)
-		_update_decorator_button_visual()
-
-func _update_decorator_button_visual() -> void:
-	if decorator_button == null or node == null:
-		return
-	var dec : Dictionary = node.decorator
-	var dec_type : String = String(dec.get("type", "none"))
-	var active : bool = (dec_type != "none" and dec_type != "")
-	if active:
-		var accent : Color = Color(0.4, 0.7, 1.0)
-		if Engine.is_editor_hint() and EditorInterface.get_editor_settings():
-			accent = EditorInterface.get_editor_settings().get_setting("interface/theme/accent_color")
-		decorator_button.modulate = accent
-		decorator_button.tooltip_text = BG.format_decorator_summary(dec, "Active Decorator: ")
-	else:
-		decorator_button.modulate = Color.WHITE
-		decorator_button.tooltip_text = "Configure node decorator (none active)"
 
 func set_conditions() -> void:
 	h_box_container.visible = node.conditions.size() > 0

@@ -6,9 +6,9 @@
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_kmv4x"]
 resource_local_to_scene = true
-content_margin_left = 15.0
-content_margin_top = 10.0
-content_margin_right = 20.0
+content_margin_left = 10.0
+content_margin_top = 15.0
+content_margin_right = 10.0
 content_margin_bottom = 10.0
 bg_color = Color(0.11764706, 0.11764706, 0.11764706, 1)
 corner_radius_top_left = 8
@@ -19,7 +19,7 @@ corner_radius_bottom_left = 8
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_y0ctl"]
 resource_local_to_scene = true
 content_margin_left = 10.0
-content_margin_top = 10.0
+content_margin_top = 15.0
 content_margin_right = 10.0
 content_margin_bottom = 10.0
 bg_color = Color(0.11764706, 0.11764706, 0.11764706, 1)
@@ -34,7 +34,7 @@ corner_radius_bottom_right = 8
 corner_radius_bottom_left = 8
 anti_aliasing = false
 
-[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_gad0g"]
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_wpsiu"]
 
 [sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_k7ocg"]
 
@@ -50,7 +50,7 @@ size_flags_vertical = 4
 theme_override_icons/port = ExtResource("1_bbj7d")
 theme_override_styles/panel = SubResource("StyleBoxFlat_kmv4x")
 theme_override_styles/panel_selected = SubResource("StyleBoxFlat_y0ctl")
-theme_override_styles/titlebar = SubResource("StyleBoxEmpty_gad0g")
+theme_override_styles/titlebar = SubResource("StyleBoxEmpty_wpsiu")
 theme_override_styles/titlebar_selected = SubResource("StyleBoxEmpty_k7ocg")
 title = "BehaviorGraphNode"
 slot/0/left_enabled = false
@@ -86,14 +86,12 @@ script = ExtResource("1_y0ctl")
 unique_name_in_owner = true
 custom_minimum_size = Vector2(420, 0)
 layout_mode = 2
-mouse_filter = 1
 
 [node name="HBoxContainer" type="HBoxContainer" parent="." unique_id=338220705]
 unique_name_in_owner = true
 visible = false
 custom_minimum_size = Vector2(0, 40)
 layout_mode = 2
-mouse_filter = 1
 theme_override_constants/separation = 12
 
 [node name="HSeparator" type="HSeparator" parent="HBoxContainer" unique_id=664201502]

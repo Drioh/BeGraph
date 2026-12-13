@@ -12,7 +12,9 @@ const CUSTOM_NODES_PATHS_SETTING = "BeGraph/general_settings/custom_nodes_paths"
 ## Scene instantiated for each new [BehaviorGraphNode].
 const NODE = preload("res://addons/BeGraph/UI/BehaviorGraphNode.tscn")
 ## Offset (graph coordinates) applied to duplicated nodes so they don't land exactly on top of the originals.
-const DUPLICATE_OFFSET := Vector2(40, 40)
+const DUPLICATE_OFFSET :Vector2= Vector2(40, 40)
+
+const PORT_GRAB_RADIUS :float = 16.0
 ## Snapshot taken by [method copy_selected_nodes]: [code]{"nodes": Array[BehaviorNode], "connections": Array[Dictionary]}[/code].[br]
 ## It only holds [BehaviorNode] resources (never visual [GraphNode]s), detached from any graph.
 var _clipboard : Dictionary = {}
@@ -1405,3 +1407,61 @@ func _apply_positions(positions: Dictionary) -> void:
 	_refresh_frame_buttons()
 
 #endregion
+
+func _is_in_input_hotzone(in_node: Object, in_port: int, _mouse_position: Vector2) -> bool:
+	var gn := in_node as BehaviorGraphNodeBase
+	if gn == null:
+		return false
+	var port_pos := gn.get_vertical_io_pos(in_port, true)
+	var radius := maxf(PORT_GRAB_RADIUS / zoom, gn.VERTICAL_PORT_RADIUS * 1.5)
+	return gn.get_local_mouse_position().distance_to(port_pos) <= radius
+
+func _is_in_output_hotzone(in_node: Object, in_port: int, _mouse_position: Vector2) -> bool:
+	var gn := in_node as BehaviorGraphNodeBase
+	if gn == null:
+		return false
+	var port_pos := gn.get_vertical_io_pos(in_port, false)
+	var radius := maxf(PORT_GRAB_RADIUS / zoom, gn.VERTICAL_PORT_RADIUS * 1.5)
+	return gn.get_local_mouse_position().distance_to(port_pos) <= radius
+
+func _get_connection_line(from_position: Vector2, to_position: Vector2) -> PackedVector2Array:
+	var start := _remap_port_position(from_position, false)
+	var end := _remap_port_position(to_position, true)
+	return _build_vertical_bezier(start, end)
+
+func _remap_port_position(raw_pos: Vector2, is_input: bool) -> Vector2:
+	for child in get_children():
+		var gn := child as BehaviorGraphNodeBase
+		if gn == null:
+			continue
+		var count := gn.get_input_port_count() if is_input else gn.get_output_port_count()
+		for p in count:
+			var std_local := gn.get_input_port_position(p) if is_input else gn.get_output_port_position(p)
+			var vert_local := gn.get_vertical_io_pos(p, is_input)
+			var delta_local := vert_local - std_local
+			# Caso 1: spazio viewport del GraphEdit (con -scroll_offset, es. durante il drag)
+			if (gn.position + std_local * zoom).distance_squared_to(raw_pos) <= PORT_GRAB_RADIUS:
+				print("1")
+				return raw_pos + delta_local * zoom
+			# Caso 2: spazio canvas scalato (senza -scroll_offset, tipico di connections_layer)
+			if ((gn.position_offset + std_local) * zoom).distance_squared_to(raw_pos) <= PORT_GRAB_RADIUS:
+				print("2")
+				return raw_pos + delta_local * zoom
+			# Caso 3: spazio canvas non scalato (se il layer applica lo zoom via transform)
+			if (gn.position_offset + std_local).distance_squared_to(raw_pos) <= PORT_GRAB_RADIUS:
+				print("3")
+				return raw_pos + delta_local
+	return raw_pos
+
+func _build_vertical_bezier(p0: Vector2, p3: Vector2, steps: int = 24) -> PackedVector2Array:
+	var dy := p3.y - p0.y
+	var tangent := maxf(absf(dy) * 0.5, 50.0 * zoom)
+	var p1 := p0 + Vector2(0.0, tangent)
+	var p2 := p3 + Vector2(0.0, -tangent)
+	var pts := PackedVector2Array()
+	pts.resize(steps + 1)
+	for i in range(steps + 1):
+		var t := float(i) / float(steps)
+		var u := 1.0 - t
+		pts[i] = (u * u * u) * p0 + (3.0 * u * u * t) * p1 + (3.0 * u * t * t) * p2 + (t * t * t) * p3
+	return pts

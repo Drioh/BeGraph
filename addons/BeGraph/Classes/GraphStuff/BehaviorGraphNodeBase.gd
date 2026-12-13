@@ -4,6 +4,7 @@
 class_name BehaviorGraphNodeBase
 extends GraphNode
 
+const VERTICAL_PORT_RADIUS := 7.0
 ## The owning [BehaviorGraphEdit].o.
 @export var graph_edit: BehaviorGraphEdit
 ## Titlebar button that removes this node from its frame. Visible only while the node is inside one (see [method set_framed]).
@@ -27,64 +28,8 @@ func set_node(n: BehaviorNode) -> void:
 	node.resource_name = title
 	position_offset_changed.connect(func(): node.position_in_graph = position_offset)
 
-	var tb: HBoxContainer = get_titlebar_hbox()
-	tb.add_theme_constant_override("separation", 0)
-	tb.get_child(0).add_theme_font_size_override("font_size", 12)
-	tb.get_child(0).self_modulate.a = 0.5
+	get_titlebar_hbox().custom_maximum_size.y=0
 
-	sequence_badge_label = Label.new()
-	sequence_badge_label.visible = false
-	sequence_badge_label.add_theme_font_size_override("font_size", 13)
-	if Engine.is_editor_hint() and EditorInterface.get_editor_settings():
-		sequence_badge_label.modulate = EditorInterface.get_editor_settings().get_setting("interface/theme/accent_color")
-	tb.add_child(sequence_badge_label)
-	
-	free_from_frame_button = Button.new()
-	free_from_frame_button.flat = true
-	free_from_frame_button.icon = load("res://addons/BeGraph/Icons/free_frame.svg")
-	free_from_frame_button.tooltip_text = "Free from frame"
-	free_from_frame_button.visible = false
-	# The name is read at press time, not captured now, so it's always the current one.
-	free_from_frame_button.pressed.connect(func(): graph_edit.detach_node_from_frame(name))
-	tb.add_child(free_from_frame_button)
-	
-	if node.breakpointable:
-		breakpoint_button = Button.new()
-		breakpoint_button.flat = true
-		breakpoint_button.text = "B"
-		breakpoint_button.tooltip_text="If enabled, when this graph's flow reaches this note, a breakpoint is triggered.\nMutually exlusive with the \"mute\" feature"
-		breakpoint_button.toggle_mode=true
-		breakpoint_button.toggled.connect(func(p):
-			node.breakpoint_enabled=p
-			if p and node.mute_enabled:
-				mute_button.button_pressed=false
-			breakpoint_button.modulate=EditorInterface.get_editor_settings().get_setting("interface/theme/accent_color") if p else Color.WHITE
-			)
-		tb.add_child(breakpoint_button)
-		breakpoint_button.button_pressed=node.breakpoint_enabled
-	
-	if node.mutable:
-		mute_button = Button.new()
-		mute_button.flat = true
-		mute_button.text = "M"
-		mute_button.tooltip_text="If enabled, this node gets skipped and its first child (or condition) gets triggered.\nMutually exlusive with the \"breakpoint\" feature"
-		mute_button.toggle_mode=true
-		mute_button.toggled.connect(func(p):
-			node.mute_enabled=p
-			mute_button.modulate = EditorInterface.get_editor_settings().get_setting("interface/theme/accent_color") if p else Color.WHITE
-			if p and node.breakpoint_enabled:
-				breakpoint_button.button_pressed=false
-			modulate.a=0.5 if p else 1.0
-			)
-		tb.add_child(mute_button)
-		mute_button.button_pressed=node.mute_enabled
-	
-	delete_button = Button.new()
-	var del_array : Array[StringName] = [StringName(self.name)]
-	delete_button.flat = true
-	delete_button.icon = load("res://addons/BeGraph/Icons/close_icon.svg")
-	delete_button.pressed.connect(graph_edit._on_delete_nodes_request.bind(del_array))
-	tb.add_child(delete_button)
 	
 	_on_node_set()
 
@@ -128,3 +73,30 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 		if graph_edit:
 			graph_edit.show_node_context_menu(self)
+
+func get_vertical_io_pos(port_idx:int, input: bool) -> Vector2:
+	var c: int = get_input_port_count() if input else get_output_port_count()
+	var count : int = maxi(1,c)
+	
+	var x : float = size.x * float(port_idx + 1) / float(count + 1)
+	var y : float = 0.0 if input else size.y
+	
+	return Vector2(x, y)
+
+func _draw_port(slot_index: int, _pos: Vector2i, left: bool, color: Color) -> void:
+	var port_idx := _slot_to_port_index(slot_index, left)
+	if port_idx == -1:
+		return
+	var local_pos := get_vertical_io_pos(port_idx,left)
+	draw_circle(local_pos, VERTICAL_PORT_RADIUS, color)
+	draw_arc(local_pos, VERTICAL_PORT_RADIUS, 0.0, TAU, 16, Color.BLACK, 1.5, true)
+
+func _slot_to_port_index(slot_index: int, left: bool) -> int:
+	var idx : int = 0
+	for s in get_child_count():
+		var enabled : bool = is_slot_enabled_left(s) if left else is_slot_enabled_right(s)
+		if enabled:
+			if s == slot_index:
+				return idx
+			idx += 1
+	return -1
