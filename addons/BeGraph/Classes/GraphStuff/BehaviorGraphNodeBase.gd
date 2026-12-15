@@ -5,6 +5,7 @@ class_name BehaviorGraphNodeBase
 extends GraphNode
 
 const VERTICAL_PORT_RADIUS := 7.0
+const MULTI_PORT_WIDTH := 42.0
 ## The owning [BehaviorGraphEdit].o.
 @export var graph_edit: BehaviorGraphEdit
 ## Titlebar button that removes this node from its frame. Visible only while the node is inside one (see [method set_framed]).
@@ -87,9 +88,30 @@ func _draw_port(slot_index: int, _pos: Vector2i, left: bool, color: Color) -> vo
 	var port_idx := _slot_to_port_index(slot_index, left)
 	if port_idx == -1:
 		return
-	var local_pos := get_vertical_io_pos(port_idx,left)
-	draw_circle(local_pos, VERTICAL_PORT_RADIUS, color)
-	draw_arc(local_pos, VERTICAL_PORT_RADIUS, 0.0, TAU, 16, Color.BLACK, 1.5, true)
+	var local_pos := get_vertical_io_pos(port_idx, left)
+	var cond : bool = not left and node != null and node.allows_multiple_outputs and node.conditions.is_empty()
+
+	if cond:
+		_draw_pill_port(local_pos, VERTICAL_PORT_RADIUS, color)
+	else:
+		draw_circle(local_pos, VERTICAL_PORT_RADIUS, color)
+
+func _draw_pill_port(center: Vector2, r:float, color: Color) -> void:
+	var half_span : float = maxf(0.0, MULTI_PORT_WIDTH * 0.35 - r)
+	var left_center :Vector2= center + Vector2(-half_span, 0.0)
+	var right_center :Vector2= center + Vector2(half_span, 0.0)
+	var segments : int = 10
+
+	var pts := PackedVector2Array()
+	
+	for i in range(segments + 1):
+		var a := lerpf(-PI * 0.5, PI * 0.5, float(i) / segments)
+		pts.append(right_center + Vector2(cos(a), sin(a)) * r)
+	for i in range(segments + 1):
+		var a := lerpf(PI * 0.5, PI * 1.5, float(i) / segments)
+		pts.append(left_center + Vector2(cos(a), sin(a)) * r)
+
+	draw_colored_polygon(pts, color)
 
 func _slot_to_port_index(slot_index: int, left: bool) -> int:
 	var idx : int = 0

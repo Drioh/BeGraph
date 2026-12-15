@@ -36,7 +36,20 @@ const SETTINGS : Dictionary[String,Variant]={
 	"BeGraph/general_settings/custom_categories": [] as PackedStringArray,
 	"BeGraph/general_settings/custom_nodes_paths":[] as PackedStringArray,
 	"BeGraph/general_settings/runtime_debug_overlay_enabled": false,
-	"BeGraph/general_settings/runtime_debug_overlay_toggle_key": "F3"
+	"BeGraph/general_settings/runtime_debug_overlay_toggle_key": "F3",
+	"BeGraph/graph_settings/graph_grid_style": 1,
+	"BeGraph/graph_settings/graph_connections_style": 0,
+}
+
+const SETTING_HINTS : Dictionary = {
+	"BeGraph/graph_settings/graph_grid_style": {
+		"hint": PROPERTY_HINT_ENUM,
+		"hint_string": "No Grid,Lines,Dots",
+	},
+	"BeGraph/graph_settings/graph_connections_style": {
+		"hint": PROPERTY_HINT_ENUM,
+		"hint_string": "Smooth,Sharp",
+	},
 }
 
 const NODE_COLORS_PREFIX :String= "BeGraph/colors/node_colors"
@@ -73,7 +86,11 @@ func _enter_tree():
 
 	var fs_dock = get_editor_interface().get_file_system_dock()
 	fs_dock.resource_removed.connect(_on_resource_removed)
+	fs_dock.file_removed.connect(_on_file_removed)
 	fs_dock.files_moved.connect(_on_files_moved)
+	var efs := EditorInterface.get_resource_filesystem()
+	if efs and not efs.filesystem_changed.is_connected(_on_filesystem_changed):
+		efs.filesystem_changed.connect(_on_filesystem_changed)
 	_sync_settings()
 
 	_debugger_plugin = BehaviorGraphDebuggerPlugin.new()
@@ -94,7 +111,11 @@ func _exit_tree():
 	_remove_dock()
 	var fs_dock = get_editor_interface().get_file_system_dock()
 	fs_dock.resource_removed.disconnect(_on_resource_removed)
+	fs_dock.file_removed.disconnect(_on_file_removed)
 	fs_dock.files_moved.disconnect(_on_files_moved)
+	var efs := EditorInterface.get_resource_filesystem()
+	if efs and efs.filesystem_changed.is_connected(_on_filesystem_changed):
+		efs.filesystem_changed.disconnect(_on_filesystem_changed)
 	_confirm_dialog.queue_free()
 	dock.queue_free()
 
@@ -117,7 +138,24 @@ func _connect_dock_buttons() -> void:
 
 ## Callback for [signal FileSystemDock.resource_removed]: unloads the currently edited graph (via [method BeGraphDock.load_graph]) if the removed resource is the one currently open in the dock. The dock itself stays visible/present.
 func _on_resource_removed(resource: Resource) -> void:
-	if resource == begraph_dock.loaded_graph:
+	if begraph_dock.loaded_graph == null:
+		return
+	if resource == begraph_dock.loaded_graph or (resource != null and resource.resource_path != "" and resource.resource_path == begraph_dock.loaded_graph.resource_path):
+		begraph_dock.load_graph(null)
+
+## Callback for [signal FileSystemDock.file_removed]: unloads the currently edited graph if its file was deleted from the FileSystem dock.
+func _on_file_removed(file: String) -> void:
+	if begraph_dock.loaded_graph == null:
+		return
+	if begraph_dock.loaded_graph.resource_path == file:
+		begraph_dock.load_graph(null)
+
+## Callback for [signal EditorFileSystem.filesystem_changed]: unloads the currently edited graph if its file no longer exists on disk (e.g. deleted from an external file manager or together with its parent folder).
+func _on_filesystem_changed() -> void:
+	if begraph_dock.loaded_graph == null:
+		return
+	var path : String = begraph_dock.loaded_graph.resource_path
+	if path != "" and not FileAccess.file_exists(path):
 		begraph_dock.load_graph(null)
 
 func _on_files_moved(old_file: String, new_file: String) -> void:
@@ -223,8 +261,8 @@ func _on_new_pressed() -> void:
 		if err == OK:
 			_request_open_graph(ResourceLoader.load(path,"",ResourceLoader.CACHE_MODE_REPLACE_DEEP),true)
 	)
-	begraph_dock.intro_container = false
-	begraph_dock.graph_container = true
+	begraph_dock.intro_container.visible = false
+	begraph_dock.graph_container.visible = true
 
 func _on_load_pressed() -> void:
 	_open_file_dialog(EditorFileDialog.FILE_MODE_OPEN_FILE, func(path: String):
@@ -268,19 +306,30 @@ func _save_graph_to(graph: Resource, path: String) -> bool:
 func _sync_settings() -> void:
 
 	for key in SETTINGS:
-		_write_setting(key, SETTINGS[key])
+		var hint_info : Dictionary = SETTING_HINTS.get(key, {})
+		_write_setting(
+			key,
+			SETTINGS[key],
+			hint_info.get("hint", PROPERTY_HINT_NONE),
+			hint_info.get("hint_string", "")
+		)
 	
 	for key in ProjectSettings.get_setting("BeGraph/general_settings/custom_categories"):
 		if !ProjectSettings.has_setting(key):
 			_write_setting(NODE_COLORS_PREFIX+"/"+key+"/background",Color(1.0, 1.0, 1.0, 1.0))
 			_write_setting(NODE_COLORS_PREFIX+"/"+key+"/border",Color(0.0, 0.0, 0.0, 1.0))
 
-## Sets [param key] to [param default_value] in [ProjectSettings] (unless it already exists and [param overwrite] is [code]false[/code]), registers its initial value and property info (with the given [param hint]), and marks it as a "basic" setting so it's visible without enabling advanced settings.
-func _write_setting(key: String, default_value, hint: int = PROPERTY_HINT_NONE, overwrite: bool = false) -> void:
+## Sets [param key] to [param default_value] in [ProjectSettings] (unless it already exists and [param overwrite] is [code]false[/code]), registers its initial value and property info (with the given [param hint] and [param hint_string]), and marks it as a "basic" setting so it's visible without enabling advanced settings.
+func _write_setting(key: String, default_value, hint: int = PROPERTY_HINT_NONE, hint_string: String = "", overwrite: bool = false) -> void:
 	if overwrite or not ProjectSettings.has_setting(key):
 		ProjectSettings.set_setting(key, default_value)
 	ProjectSettings.set_initial_value(key, default_value)
-	ProjectSettings.add_property_info({"name": key, "type": typeof(default_value), "hint": hint})
+	ProjectSettings.add_property_info({
+		"name": key,
+		"type": typeof(default_value),
+		"hint": hint,
+		"hint_string": hint_string,
+	})
 	ProjectSettings.set_as_basic(key, true)
 
 #endregion

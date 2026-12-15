@@ -60,6 +60,8 @@ func load_graph(object: BehaviorGraph):
 	if loaded_graph == null:
 		graph_label.text = "Loaded Behavior Graph:"
 		EditorInterface.edit_resource(null)
+		graph_container.visible = false
+		intro_container.visible = true
 		return
 	refresh_label()
 	EditorInterface.edit_resource(loaded_graph)

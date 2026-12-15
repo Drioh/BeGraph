@@ -9,6 +9,13 @@ extends GraphEdit
 const NODE_PATH = "res://addons/BeGraph/Classes/Nodes/"
 ## ProjectSettings key holding additional node directories (PackedStringArray) to scan.
 const CUSTOM_NODES_PATHS_SETTING = "BeGraph/general_settings/custom_nodes_paths"
+## ProjectSettings key controlling the graph grid visibility/pattern (0 = No Grid, 1 = Lines, 2 = Dots).
+const GRAPH_GRID_STYLE_SETTING = "BeGraph/graph_settings/graph_grid_style"
+## ProjectSettings key controlling the connection line rendering style (0 = Smooth, 1 = Sharp).
+const GRAPH_CONNECTIONS_STYLE_SETTING = "BeGraph/graph_settings/graph_connections_style"
+
+enum GridStyle { NO_GRID, LINES, DOTS }
+enum ConnectionsStyle { SMOOTH, SHARP }
 ## Scene instantiated for each new [BehaviorGraphNode].
 const NODE = preload("res://addons/BeGraph/UI/BehaviorGraphNode.tscn")
 ## Offset (graph coordinates) applied to duplicated nodes so they don't land exactly on top of the originals.
@@ -40,6 +47,8 @@ var _last_popup_local_pos: Vector2 = Vector2.ZERO
 var _node_catalog_cache: Dictionary = {}
 ## Cached script metadata for node creation popup: path -> Dictionary.
 var _script_metadata_cache: Dictionary = {}
+## Cached connection line style from [constant GRAPH_CONNECTIONS_STYLE_SETTING].
+var _connections_style: int = ConnectionsStyle.SMOOTH
 #endregion
 
 ## Emitted whenever the selection changes to a single [BehaviorGraphNodeBase]; carries its
@@ -67,12 +76,39 @@ func _ready() -> void:
 	end_node_move.connect(_sync_frame_attachments)
 	begin_node_move.connect(_on_begin_node_move)
 	end_node_move.connect(_on_end_node_move)
+
+	_apply_graph_settings()
+	if not ProjectSettings.settings_changed.is_connected(_apply_graph_settings):
+		ProjectSettings.settings_changed.connect(_apply_graph_settings)
+
 	if !Engine.is_editor_hint(): return
 		
 	undo_redo = EditorInterface.get_editor_undo_redo()
 	var fs := EditorInterface.get_resource_filesystem()
 	if fs and not fs.filesystem_changed.is_connected(_invalidate_node_catalog_cache):
 		fs.filesystem_changed.connect(_invalidate_node_catalog_cache)
+
+func _exit_tree() -> void:
+	if ProjectSettings.settings_changed.is_connected(_apply_graph_settings):
+		ProjectSettings.settings_changed.disconnect(_apply_graph_settings)
+
+func _apply_graph_settings() -> void:
+	var grid_style : int = int(ProjectSettings.get_setting(GRAPH_GRID_STYLE_SETTING, GridStyle.LINES))
+	match grid_style:
+		GridStyle.NO_GRID:
+			show_grid = false
+		GridStyle.LINES:
+			show_grid = true
+			grid_pattern = GraphEdit.GRID_PATTERN_LINES
+		GridStyle.DOTS:
+			show_grid = true
+			grid_pattern = GraphEdit.GRID_PATTERN_DOTS
+
+	_connections_style = int(ProjectSettings.get_setting(GRAPH_CONNECTIONS_STYLE_SETTING, ConnectionsStyle.SMOOTH))
+	queue_redraw()
+	for child in get_children(true):
+		if child is CanvasItem and child is not GraphElement:
+			child.queue_redraw()
 
 func _invalidate_node_catalog_cache() -> void:
 	_node_catalog_cache.clear()
@@ -1427,6 +1463,8 @@ func _is_in_output_hotzone(in_node: Object, in_port: int, _mouse_position: Vecto
 func _get_connection_line(from_position: Vector2, to_position: Vector2) -> PackedVector2Array:
 	var start := _remap_port_position(from_position, false)
 	var end := _remap_port_position(to_position, true)
+	if _connections_style == ConnectionsStyle.SHARP:
+		return _build_orthogonal_line(start, end)
 	return _build_vertical_bezier(start, end)
 
 func _remap_port_position(raw_pos: Vector2, is_input: bool) -> Vector2:
@@ -1439,17 +1477,14 @@ func _remap_port_position(raw_pos: Vector2, is_input: bool) -> Vector2:
 			var std_local := gn.get_input_port_position(p) if is_input else gn.get_output_port_position(p)
 			var vert_local := gn.get_vertical_io_pos(p, is_input)
 			var delta_local := vert_local - std_local
-			# Caso 1: spazio viewport del GraphEdit (con -scroll_offset, es. durante il drag)
+			# 1: GraphEdit viewport (with -scroll_offset, ex. while dragging)
 			if (gn.position + std_local * zoom).distance_squared_to(raw_pos) <= PORT_GRAB_RADIUS:
-				print("1")
 				return raw_pos + delta_local * zoom
-			# Caso 2: spazio canvas scalato (senza -scroll_offset, tipico di connections_layer)
+			# 2: scaled canvas space (without -scroll_offset)
 			if ((gn.position_offset + std_local) * zoom).distance_squared_to(raw_pos) <= PORT_GRAB_RADIUS:
-				print("2")
 				return raw_pos + delta_local * zoom
-			# Caso 3: spazio canvas non scalato (se il layer applica lo zoom via transform)
+			# 3: non-scaled canvas space
 			if (gn.position_offset + std_local).distance_squared_to(raw_pos) <= PORT_GRAB_RADIUS:
-				print("3")
 				return raw_pos + delta_local
 	return raw_pos
 
@@ -1464,4 +1499,70 @@ func _build_vertical_bezier(p0: Vector2, p3: Vector2, steps: int = 24) -> Packed
 		var t := float(i) / float(steps)
 		var u := 1.0 - t
 		pts[i] = (u * u * u) * p0 + (3.0 * u * u * t) * p1 + (3.0 * u * t * t) * p2 + (t * t * t) * p3
+	return pts
+
+func _build_orthogonal_line(p0: Vector2, p3: Vector2) -> PackedVector2Array:
+	var stub := 24.0 * zoom
+	var corner_radius := 8.0 * zoom
+
+	if p3.y > p0.y and absf(p3.x - p0.x) < 1.0:
+		return PackedVector2Array([p0, p3])
+
+	var waypoints := PackedVector2Array()
+	if p3.y > p0.y:
+		var mid_y := minf(p0.y + stub, (p0.y + p3.y) * 0.5)
+		waypoints = PackedVector2Array([
+			p0,
+			Vector2(p0.x, mid_y),
+			Vector2(p3.x, mid_y),
+			p3,
+		])
+	else:
+		var mid_x := (p0.x + p3.x) * 0.5
+		waypoints = PackedVector2Array([
+			p0,
+			Vector2(p0.x, p0.y + stub),
+			Vector2(mid_x, p0.y + stub),
+			Vector2(mid_x, p3.y - stub),
+			Vector2(p3.x, p3.y - stub),
+			p3,
+		])
+
+	if corner_radius <= 0.0:
+		return waypoints
+	return _round_polyline_corners(waypoints, corner_radius)
+
+func _round_polyline_corners(waypoints: PackedVector2Array, radius: float, steps: int = 5) -> PackedVector2Array:
+	if waypoints.size() < 3:
+		return waypoints
+
+	var pts := PackedVector2Array([waypoints[0]])
+	for i in range(1, waypoints.size() - 1):
+		var prev := waypoints[i - 1]
+		var curr := waypoints[i]
+		var next := waypoints[i + 1]
+
+		var v_in := curr - prev
+		var v_out := next - curr
+		var len_in := v_in.length()
+		var len_out := v_out.length()
+		if len_in < 0.001 or len_out < 0.001:
+			continue
+
+		var dir_in := v_in / len_in
+		var dir_out := v_out / len_out
+		if absf(dir_in.cross(dir_out)) < 0.001:
+			pts.append(curr)
+			continue
+
+		var d := minf(radius, minf(len_in, len_out) * 0.5)
+		var p_before := curr - dir_in * d
+		var p_after := curr + dir_out * d
+
+		for s in range(steps + 1):
+			var t := float(s) / float(steps)
+			var u := 1.0 - t
+			pts.append(u * u * p_before + 2.0 * u * t * curr + t * t * p_after)
+
+	pts.append(waypoints[waypoints.size() - 1])
 	return pts
