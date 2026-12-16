@@ -1,8 +1,6 @@
 [gd_scene format=3 uid="uid://dda5w7doqtpue"]
 
-[ext_resource type="Texture2D" uid="uid://cyeufk6walgcc" path="res://addons/BeGraph/Icons/graph_slot_icon.svg" id="1_bbj7d"]
 [ext_resource type="Script" uid="uid://dygdjgndlk554" path="res://addons/BeGraph/Classes/GraphStuff/BehaviorGraphNode.gd" id="1_y0ctl"]
-[ext_resource type="Script" uid="uid://d1e0wdtkqa3oe" path="res://addons/BeGraph/Classes/GraphStuff/BehaviorGraphDecoratorTree.gd" id="3_wpsiu"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_kmv4x"]
 resource_local_to_scene = true
@@ -47,7 +45,6 @@ offset_right = 460.0
 offset_bottom = 90.0
 size_flags_horizontal = 4
 size_flags_vertical = 4
-theme_override_icons/port = ExtResource("1_bbj7d")
 theme_override_styles/panel = SubResource("StyleBoxFlat_kmv4x")
 theme_override_styles/panel_selected = SubResource("StyleBoxFlat_y0ctl")
 theme_override_styles/titlebar = SubResource("StyleBoxEmpty_wpsiu")
@@ -71,15 +68,6 @@ slot/1/right_type = 0
 slot/1/right_color = Color(1, 1, 1, 1)
 slot/1/right_icon = null
 slot/1/draw_stylebox = true
-slot/2/left_enabled = false
-slot/2/left_type = 0
-slot/2/left_color = Color(1, 1, 1, 1)
-slot/2/left_icon = null
-slot/2/right_enabled = false
-slot/2/right_type = 0
-slot/2/right_color = Color(1, 1, 1, 1)
-slot/2/right_icon = null
-slot/2/draw_stylebox = true
 script = ExtResource("1_y0ctl")
 
 [node name="HFlowContainer" type="HFlowContainer" parent="." unique_id=53652175]
@@ -112,17 +100,3 @@ layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
 theme_override_styles/separator = SubResource("StyleBoxLine_bbj7d")
-
-[node name="DecoratorTree" type="Tree" parent="." unique_id=918273645]
-unique_name_in_owner = true
-visible = false
-custom_minimum_size = Vector2(0, 500)
-layout_mode = 2
-mouse_force_pass_scroll_events = false
-columns = 3
-column_titles_visible = true
-hide_root = true
-select_mode = 1
-scroll_horizontal_enabled = false
-scroll_vertical_enabled = false
-script = ExtResource("3_wpsiu")

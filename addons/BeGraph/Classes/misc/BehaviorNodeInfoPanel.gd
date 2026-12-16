@@ -6,9 +6,6 @@ extends PanelContainer
 ## Scene reused for each property row's inline editor (same one [BehaviorGraphNode] uses).
 const BEHAVIOR_GRAPH_NODE_VARIABLE = preload("uid://bup4fdlymdgmo")
 
-var flag_positive_color: Color = Color(0.0, 0.302, 0.145, 1.0)
-var flag_negative_color: Color = Color(0.545, 0.0, 0.11, 1.0)
-
 ## Text shown when nothing is selected.
 var no_node_text: String = "No node selected."
 ## Suffix shown on a condition row whose successor slot isn't connected.
@@ -27,8 +24,6 @@ var graph_edit : BehaviorGraphEdit = null
 @onready var instruction_label: RichTextLabel = %InstructionLabel
 @onready var info_caption_container: HBoxContainer = %InfoCaptionContainer
 @onready var info_label: RichTextLabel = %InfoLabel
-@onready var flags_caption_container: HBoxContainer = %FlagsCaptionContainer
-@onready var flags_container: HBoxContainer = %FlagsContainer
 @onready var conditions_caption_container: HBoxContainer = %ConditionsCaptionContainer
 @onready var conditions_container: VBoxContainer = %ConditionsContainer
 @onready var properties_caption_container: HBoxContainer = %PropertiesCaptionContainer
@@ -38,10 +33,10 @@ var graph_edit : BehaviorGraphEdit = null
 @onready var title_label: Label = %TitleLabel
 @onready var category_label: Label = %CategoryLabel
 @onready var inspect_code_button: Button = %InspectCodeButton
-
-@onready var input_label: Label = %InputLabel
-@onready var output_label: Label = %OutputLabel
-@onready var multiple_outputs_label: Label = %MultipleOutputsLabel
+@onready var node_actions_container: HBoxContainer = %NodeActionsContainer
+@onready var breakpoint_button: Button = %BreakpointButton
+@onready var mute_button: Button = %MuteButton
+@onready var free_from_frame_button: Button = %FreeFromFrameButton
 
 ## Blackboard of the currently loaded graph, forwarded to every property editor.
 var _blackboard: Array[BlackboardVariable] = []
@@ -51,6 +46,9 @@ var _current_node: BehaviorNode = null
 func _ready() -> void:
 	if inspect_code_button and not inspect_code_button.pressed.is_connected(_on_inspect_code_pressed):
 		inspect_code_button.pressed.connect(_on_inspect_code_pressed)
+	breakpoint_button.toggled.connect(_on_breakpoint_toggled)
+	mute_button.toggled.connect(_on_mute_toggled)
+	free_from_frame_button.pressed.connect(_on_free_from_frame_pressed)
 	clear()
 
 func _on_inspect_code_pressed() -> void:
@@ -72,11 +70,14 @@ func show_node(node: BehaviorNode, blackboard: Array[BlackboardVariable]) -> voi
 		return
 
 	_current_node = node
-	if not node.conditions_changed.is_connected(_on_conditions_changed):
-		node.conditions_changed.connect(_on_conditions_changed)
+	if not node.conditions_changed.is_connected(_refresh_conditions):
+		node.conditions_changed.connect(_refresh_conditions)
+	if not node.changed.is_connected(_refresh_action_buttons):
+		node.changed.connect(_refresh_action_buttons)
 
 	empty_label.hide()
 	scroll.show()
+	_refresh_action_buttons()
 	
 	var const_map = node.get_script().get_script_constant_map()
 	title_label.text = "%s (%s)"%[const_map["DISPLAY_NAME"],node.resource_name] if const_map.has("DISPLAY_NAME") else node.resource_name
@@ -105,10 +106,7 @@ func show_node(node: BehaviorNode, blackboard: Array[BlackboardVariable]) -> voi
 	if has_display_info:
 		info_label.text = const_map["DISPLAY_INFO"]
 
-
-	_build_flags(node)
-	
-	_clear_properties()
+	_clear_container(properties_container)
 	var has_properties : bool = node.has_behavior_properties()
 	properties_caption_container.visible = has_properties
 	properties_container.visible = has_properties
@@ -117,11 +115,57 @@ func show_node(node: BehaviorNode, blackboard: Array[BlackboardVariable]) -> voi
 
 	_refresh_conditions()
 
+## Refreshes action buttons (Breakpoint, Mute, Free from Frame) for [member _current_node].
+func refresh_frame_state() -> void:
+	_refresh_action_buttons()
+
+func _refresh_action_buttons() -> void:
+	if _current_node == null:
+		node_actions_container.visible = false
+		return
+	breakpoint_button.visible = _current_node.breakpointable
+	breakpoint_button.set_pressed_no_signal(_current_node.breakpoint_enabled)
+	mute_button.visible = _current_node.mutable
+	mute_button.set_pressed_no_signal(_current_node.mute_enabled)
+	var is_framed : bool = graph_edit != null and graph_edit.get_element_frame(_current_node.resource_name) != null
+	free_from_frame_button.visible = is_framed
+	node_actions_container.visible = breakpoint_button.visible or mute_button.visible or free_from_frame_button.visible
+
+func _on_breakpoint_toggled(pressed: bool) -> void:
+	if _current_node == null:
+		return
+	if graph_edit != null:
+		graph_edit.set_nodes_debug_flag([_current_node], &"breakpoint", pressed)
+	else:
+		_current_node.breakpoint_enabled = pressed
+		if pressed:
+			_current_node.mute_enabled = false
+		_current_node.emit_changed()
+	_refresh_action_buttons()
+
+func _on_mute_toggled(pressed: bool) -> void:
+	if _current_node == null:
+		return
+	if graph_edit != null:
+		graph_edit.set_nodes_debug_flag([_current_node], &"mute", pressed)
+	else:
+		_current_node.mute_enabled = pressed
+		if pressed:
+			_current_node.breakpoint_enabled = false
+		_current_node.emit_changed()
+	_refresh_action_buttons()
+
+func _on_free_from_frame_pressed() -> void:
+	if _current_node == null or graph_edit == null:
+		return
+	graph_edit.detach_node_from_frame(_current_node.resource_name)
+	_refresh_action_buttons()
+
 ## Resets the panel to its "nothing selected" state.
 func clear() -> void:
 	_disconnect_current_node()
-	_clear_properties()
-	_clear_conditions()
+	_clear_container(properties_container)
+	_clear_container(conditions_container)
 	instruction_label.text = ""
 	title_label.text = ""
 	category_label.text=""
@@ -131,29 +175,18 @@ func clear() -> void:
 	empty_label.text = no_node_text
 	empty_label.show()
 
-## Disconnects [member _current_node]'s [signal BehaviorNode.conditions_changed], if connected.
+## Disconnects [member _current_node]'s signals, if connected.
 func _disconnect_current_node() -> void:
-	if _current_node and _current_node.conditions_changed.is_connected(_on_conditions_changed):
-		_current_node.conditions_changed.disconnect(_on_conditions_changed)
+	if _current_node != null:
+		if _current_node.conditions_changed.is_connected(_refresh_conditions):
+			_current_node.conditions_changed.disconnect(_refresh_conditions)
+		if _current_node.changed.is_connected(_refresh_action_buttons):
+			_current_node.changed.disconnect(_refresh_action_buttons)
 	_current_node = null
-
-## Builds the "Input / Output / Allows multiple outputs" summary text for [param node].
-func _build_flags(node: BehaviorNode) -> void:
-	var input_color = flag_positive_color if node.input else flag_negative_color
-	var output_color = flag_positive_color if node.output else flag_negative_color
-	var multiple_output_color = flag_positive_color if node.allows_multiple_outputs else flag_negative_color
-	
-	input_label.set_indexed("theme_override_styles/normal:bg_color",input_color)
-	output_label.set_indexed("theme_override_styles/normal:bg_color",output_color)
-	multiple_outputs_label.set_indexed("theme_override_styles/normal:bg_color",multiple_output_color)
-
-## Callback for [signal BehaviorNode.conditions_changed] on [member _current_node]: rebuilds the conditions section (its size/content may have changed, e.g. after editing an enum property).
-func _on_conditions_changed() -> void:
-	_refresh_conditions()
 
 ## Rebuilds [member _conditions_container] from [member _current_node]'s [member BehaviorNode.conditions].
 func _refresh_conditions() -> void:
-	_clear_conditions()
+	_clear_container(conditions_container)
 	if _current_node == null:
 		return
 	
@@ -179,12 +212,6 @@ func _add_condition_row(condition: Dictionary) -> void:
 	var next_label := Label.new()
 	next_label.text = "-> %s" % next if next != &"" else not_connected_text
 	row.add_child(next_label)
-
-## Removes every row from [member _conditions_container].
-func _clear_conditions() -> void:
-	for child in conditions_container.get_children():
-		conditions_container.remove_child(child)
-		child.queue_free()
 
 ## Appends one row (property name + inline [BehaviorGraphNodeVariableEditor]) for [param property], belonging to [param node], to [member _properties_container].
 func _add_property_row(node: BehaviorNode, property: Dictionary) -> void:
@@ -216,8 +243,8 @@ func _add_property_row(node: BehaviorNode, property: Dictionary) -> void:
 		row.add_child(fallback)
 	editor.var_property_editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-## Removes every row from [member _properties_container].
-func _clear_properties() -> void:
-	for child in properties_container.get_children():
-		properties_container.remove_child(child)
+## Removes every child from [param container].
+func _clear_container(container: Node) -> void:
+	for child in container.get_children():
+		container.remove_child(child)
 		child.queue_free()

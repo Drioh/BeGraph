@@ -78,22 +78,22 @@ func _on_sequence_toggled(toggled: bool) -> void:
 		return
 	var prev : bool = frame.is_sequence
 	set_sequence_enabled(toggled)
-	if graph_edit and graph_edit.undo_redo:
-		graph_edit.undo_redo.create_action("Toggle Frame Sequence", UndoRedo.MERGE_DISABLE, graph_edit.current_graph)
-		graph_edit.undo_redo.add_do_method(self, &"set_sequence_enabled", toggled)
-		graph_edit.undo_redo.add_undo_method(self, &"set_sequence_enabled", prev)
-		graph_edit.undo_redo.commit_action(false)
+	_commit_bool_undo("Toggle Frame Sequence", &"set_sequence_enabled", toggled, prev)
 
 func _on_memory_toggled(toggled: bool) -> void:
 	if frame == null or frame.memory == toggled:
 		return
 	var prev : bool = frame.memory
 	set_memory_enabled(toggled)
-	if graph_edit and graph_edit.undo_redo:
-		graph_edit.undo_redo.create_action("Toggle Frame Memory", UndoRedo.MERGE_DISABLE, graph_edit.current_graph)
-		graph_edit.undo_redo.add_do_method(self, &"set_memory_enabled", toggled)
-		graph_edit.undo_redo.add_undo_method(self, &"set_memory_enabled", prev)
-		graph_edit.undo_redo.commit_action(false)
+	_commit_bool_undo("Toggle Frame Memory", &"set_memory_enabled", toggled, prev)
+
+func _commit_bool_undo(action_name: String, method_name: StringName, new_val: bool, prev_val: bool) -> void:
+	if graph_edit == null or graph_edit.undo_redo == null:
+		return
+	graph_edit.undo_redo.create_action(action_name, UndoRedo.MERGE_DISABLE, graph_edit.current_graph)
+	graph_edit.undo_redo.add_do_method(self, method_name, new_val)
+	graph_edit.undo_redo.add_undo_method(self, method_name, prev_val)
+	graph_edit.undo_redo.commit_action(false)
 
 func set_sequence_enabled(enabled: bool) -> void:
 	if frame == null:
@@ -101,8 +101,6 @@ func set_sequence_enabled(enabled: bool) -> void:
 	frame.is_sequence = enabled
 	_sequence_check.set_pressed_no_signal(enabled)
 	_memory_check.visible = enabled
-	if graph_edit:
-		graph_edit._refresh_frame_buttons()
 
 func set_memory_enabled(enabled: bool) -> void:
 	if frame == null:

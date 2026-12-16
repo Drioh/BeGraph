@@ -21,18 +21,25 @@ extends CanvasLayer
 @onready var root_panel : Control = %RootPanel
 @onready var agent_option : OptionButton = %AgentOption
 @onready var no_agent_label : Label = %NoAgentLabel
+@onready var blackboard_toggle : Button = %BlackboardToggle
+@onready var graph_label : Label = %GraphLabel
+@onready var running_label : Label = %RunningLabel
+@onready var graph_panel : PanelContainer = %GraphPanel
 @onready var debug_view : BehaviorGraphDebugGraph = %DebugView
+@onready var blackboard_panel : PanelContainer = %BlackboardPanel
 @onready var blackboard_tree : Tree = %BlackboardTree
 
 ## The currently inspected agent, or null if none is selected/available.
 var _current_agent : BehaviorAgent = null
+## Variable name (String) -> the row ([TreeItem]) showing it in [member blackboard_tree], updated in place so scroll and selection are preserved.
+var _blackboard_rows : Dictionary = {}
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS # stays usable even when the game is paused
 	root_panel.visible = false
 
 	_ensure_toggle_action()
-	_setup_blackboard_tree()
+	BG.setup_blackboard_panel(blackboard_tree, blackboard_toggle, blackboard_panel)
 	agent_option.item_selected.connect(_on_agent_selected)
 
 	var agent_timer := Timer.new()
@@ -63,16 +70,8 @@ func _ensure_toggle_action() -> void:
 		return
 	InputMap.add_action(toggle_action)
 	var ev := InputEventKey.new()
-	ev.keycode = _resolve_toggle_keycode()
+	ev.keycode = BG.resolve_keycode_setting(BehaviorGraphLayout.RUNTIME_OVERLAY_TOGGLE_KEY_SETTING, "F3", KEY_F3)
 	InputMap.action_add_event(toggle_action, ev)
-
-func _setup_blackboard_tree() -> void:
-	blackboard_tree.columns = 2
-	blackboard_tree.hide_root = true
-	blackboard_tree.column_titles_visible = true
-	blackboard_tree.set_column_title(0, "Name")
-	blackboard_tree.set_column_title(1, "Value")
-	blackboard_tree.create_item()
 
 ## Rebuilds agent_option starting from BehaviorAgent.DEBUG_GROUP, discarding instances that are no longer
 ## valid. Calls _select_agent() (which rebuilds the entire graph view) ONLY when the
@@ -91,13 +90,13 @@ func _refresh_agent_list() -> void:
 
 	if agents.is_empty():
 		no_agent_label.visible = true
-		debug_view.visible = false
+		graph_panel.visible = false
 		if _current_agent != null:
 			_select_agent(null)
 		return
 
 	no_agent_label.visible = false
-	debug_view.visible = true
+	graph_panel.visible = true
 
 	var reselect_index : int = -1
 	for i in agents.size():
@@ -123,18 +122,23 @@ func _on_agent_selected(index: int) -> void:
 
 func _select_agent(agent: BehaviorAgent) -> void:
 	_current_agent = agent
+	_blackboard_rows.clear()
+	blackboard_tree.clear()
+	blackboard_tree.create_item()
 	if agent == null or not is_instance_valid(agent) or agent.get_debug_graph() == null:
 		debug_view.set_graph(null)
-		blackboard_tree.clear()
-		blackboard_tree.create_item()
+		graph_label.text = "Graph: Waiting for a Behavior Agent..."
+		running_label.text = "Running: Waiting for a Behavior Agent..."
 		return
+	var info : Dictionary = agent.get_debug_graph_info()
+	var graph_name : String = String(info.get("path", ""))
+	if graph_name.is_empty():
+		graph_name = String(info.get("name", ""))
+	graph_label.text = "Graph: %s" % graph_name if graph_name != "" else "Graph: (unnamed)"
 	debug_view.set_graph(agent.get_debug_graph())
 	_refresh_blackboard()
 
-## Redraws the selected agent's blackboard from scratch. Unlike the editor tab
-## (which only receives deltas via EngineDebugger, being in a separate process from the game), here
-## we are in the same process: we can afford to re-read the entire array at every
-## interval without any serialization or network cost.
+## Updates the selected agent's blackboard rows in place and refreshes [member running_label].
 func _refresh_blackboard() -> void:
 	if not root_panel.visible or _current_agent == null or not is_instance_valid(_current_agent):
 		return
@@ -142,24 +146,38 @@ func _refresh_blackboard() -> void:
 	if graph == null:
 		return
 
-	blackboard_tree.clear()
-	var root := blackboard_tree.create_item()
+	_refresh_running_label(graph)
+
+	var root := blackboard_tree.get_root()
+	if root == null:
+		root = blackboard_tree.create_item()
+
+	var seen_keys : Dictionary = {}
 	for variable : BlackboardVariable in graph.blackboard:
 		if variable == null:
 			continue
-		var item := blackboard_tree.create_item(root)
-		item.set_text(0, String(variable.name))
+		var var_name := String(variable.name)
+		seen_keys[var_name] = true
+		var item : TreeItem = _blackboard_rows.get(var_name)
+		if item == null:
+			item = blackboard_tree.create_item(root)
+			_blackboard_rows[var_name] = item
+			item.set_text(0, var_name)
+		item.set_tooltip_text(0, type_string(typeof(variable.value)))
 		item.set_text(1, str(variable.value))
 
-## Reads BeGraph/general_settings/runtime_overlay_toggle_key and converts it to the corresponding Key
-## via OS.find_keycode_from_string(), with a silent fallback to F3 if the name is invalid
-## or unrecognized (find_keycode_from_string returns KEY_NONE in that case).
-func _resolve_toggle_keycode() -> Key:
-	var key_name : String = ProjectSettings.get_setting("BeGraph/general_settings/runtime_debug_overlay_toggle_key", "F3")
-	if key_name.is_empty():
-		return KEY_F3
-	var code := OS.find_keycode_from_string(key_name)
-	if code == KEY_NONE:
-		push_warning("BeGraph: \"%s\" is not a valid key name for runtime_overlay_toggle_key; using F3." % key_name)
-		return KEY_F3
-	return code
+	for existing_key in _blackboard_rows.keys().duplicate():
+		if not seen_keys.has(existing_key):
+			var stale : TreeItem = _blackboard_rows[existing_key]
+			_blackboard_rows.erase(existing_key)
+			if stale != null:
+				stale.free()
+
+func _refresh_running_label(graph: BehaviorGraph) -> void:
+	var running : Array[String] = []
+	for node in graph.nodes.values():
+		if node == null or node is BehaviorFrame:
+			continue
+		if node.last_status == BehaviorNode.Status.RUNNING:
+			running.append(String(node.resource_name))
+	running_label.text = "Running: %s" % [running] if not running.is_empty() else "Running: none"

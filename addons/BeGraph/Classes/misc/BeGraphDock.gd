@@ -12,10 +12,6 @@ extends PanelContainer
 ## Button that loads a Behavior Graph
 @onready var load_button: Button = %LoadButton
 
-@onready var frame_button: Button = %FrameButton
-
-@onready var free_frame_button: Button = %FreeFrameButton
-
 @onready var embed_button: Button = %EmbedButton
 
 @onready var graph_container: VBoxContainer = %GraphContainer
@@ -42,8 +38,7 @@ func _ready() -> void:
 	info_button.pressed.connect(func():
 			info_panel.visible = info_button.button_pressed)
 	graph_edit.selected_node_changed.connect(_on_selected_node_changed)
-	frame_button.pressed.connect(func(): graph_edit.create_frame_from_selection())
-	free_frame_button.pressed.connect(graph_edit.detach_selected_nodes_from_frame)
+	graph_edit.frame_attachments_changed.connect(info_panel.refresh_frame_state)
 	info_panel.graph_edit = graph_edit
 	
 	graph_container.visible = false

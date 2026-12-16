@@ -59,31 +59,30 @@ func remove_node(node: BehaviorNode) -> void:
 	
 	nodes.erase(node.resource_name)
 
+func _connection_matches(a: Dictionary, b: Dictionary) -> bool:
+	return (
+		StringName(a.get("from_node", &"")) == StringName(b.get("from_node", &""))
+		and int(a.get("from_port", 0)) == int(b.get("from_port", 0))
+		and StringName(a.get("to_node", &"")) == StringName(b.get("to_node", &""))
+		and int(a.get("to_port", 0)) == int(b.get("to_port", 0))
+	)
+
 ## Returns [code]true[/code] if a connection with the same endpoints and ports exists in [member connections].
 func has_connection(connection: Dictionary) -> bool:
-	var f_node := StringName(connection.get("from_node", &""))
-	var f_port := int(connection.get("from_port", 0))
-	var t_node := StringName(connection.get("to_node", &""))
-	var t_port := int(connection.get("to_port", 0))
 	for c in connections:
-		if StringName(c.get("from_node", &"")) == f_node and int(c.get("from_port", 0)) == f_port and StringName(c.get("to_node", &"")) == t_node and int(c.get("to_port", 0)) == t_port:
+		if _connection_matches(c, connection):
 			return true
 	return false
 
 ## Appends [param connection] (a [code]{from_node, from_port, to_node, to_port}[/code] [Dictionary]) to [member connections].
-func add_connection(connection:Dictionary):
+func add_connection(connection: Dictionary) -> void:
 	if not has_connection(connection):
 		connections.append(connection)
 
 ## Removes [param connection] from [member connections], matching by endpoints and ports regardless of extra keys (e.g. [code]keep_alive[/code]).
-func remove_connection(connection:Dictionary):
-	var f_node := StringName(connection.get("from_node", &""))
-	var f_port := int(connection.get("from_port", 0))
-	var t_node := StringName(connection.get("to_node", &""))
-	var t_port := int(connection.get("to_port", 0))
+func remove_connection(connection: Dictionary) -> void:
 	for i in range(connections.size() - 1, -1, -1):
-		var c : Dictionary = connections[i]
-		if StringName(c.get("from_node", &"")) == f_node and int(c.get("from_port", 0)) == f_port and StringName(c.get("to_node", &"")) == t_node and int(c.get("to_port", 0)) == t_port:
+		if _connection_matches(connections[i], connection):
 			connections.remove_at(i)
 
 ## Returns the [BehaviorNode] in [member nodes] whose [member Resource.resource_name] matches [param name], or [code]null[/code] (logging an error) if none is found.
@@ -188,11 +187,10 @@ func setup_runtime(agent: Node, source_graph: BehaviorGraph = null) -> void:
 		from_node.add_next(to_node, c["from_port"])
 	
 	for node in nodes.values():
+		if node == null:
+			continue
 		node._graph_ref = weakref(self)
-		if node._blackboard_bindings.is_empty() or not node.has_method(&"on_blackboard_property_changed"): continue
-		
-		node._connect_blackboard_signals()
-	
-	for node in nodes.values():
+		if not node._blackboard_bindings.is_empty() and node.has_method(&"on_blackboard_property_changed"):
+			node._connect_blackboard_signals()
 		if node is BehaviorFrame and node.is_sequence:
 			node.setup_sequence(self)

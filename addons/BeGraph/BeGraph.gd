@@ -7,8 +7,6 @@ extends EditorPlugin
 var dock : EditorDock
 ## The root [Control] instantiated from [code]BeGraphDock.tscn[/code], containing the actual graph editor UI.
 var begraph_dock : Control
-## Tracks whether [member dock] is currently added to the editor, to avoid double add/remove calls.
-var _dock_added : bool = false
 
 var _pending_graph : BehaviorGraph = null
 
@@ -36,9 +34,26 @@ const SETTINGS : Dictionary[String,Variant]={
 	"BeGraph/general_settings/custom_categories": [] as PackedStringArray,
 	"BeGraph/general_settings/custom_nodes_paths":[] as PackedStringArray,
 	"BeGraph/general_settings/runtime_debug_overlay_enabled": false,
-	"BeGraph/general_settings/runtime_debug_overlay_toggle_key": "F3",
+	"BeGraph/hotkeys/runtime_debug_overlay_toggle_key": "F3",
+	"BeGraph/hotkeys/focus_graph_key": "F",
+	"BeGraph/hotkeys/toggle_mute_key": "M",
+	"BeGraph/hotkeys/toggle_breakpoint_key": "B",
+	"BeGraph/hotkeys/create_comment_key": "C",
+	"BeGraph/hotkeys/create_print_key": "P",
+	"BeGraph/hotkeys/create_print_string_key": "S",
+	"BeGraph/hotkeys/create_push_error_key": "E",
+	"BeGraph/hotkeys/create_push_warning_key": "W",
+	"BeGraph/hotkeys/toggle_frame_key": "G",
 	"BeGraph/graph_settings/graph_grid_style": 1,
 	"BeGraph/graph_settings/graph_connections_style": 0,
+	"BeGraph/graph_settings/graph_orientation": 0,
+}
+
+const LEGACY_HOTKEY_MIGRATIONS : Dictionary[String, String] = {
+	"BeGraph/general_settings/runtime_debug_overlay_toggle_key": "BeGraph/hotkeys/runtime_debug_overlay_toggle_key",
+	"BeGraph/general_settings/focus_graph_key": "BeGraph/hotkeys/focus_graph_key",
+	"BeGraph/general_settings/toggle_mute_key": "BeGraph/hotkeys/toggle_mute_key",
+	"BeGraph/general_settings/toggle_breakpoint_key": "BeGraph/hotkeys/toggle_breakpoint_key",
 }
 
 const SETTING_HINTS : Dictionary = {
@@ -49,6 +64,10 @@ const SETTING_HINTS : Dictionary = {
 	"BeGraph/graph_settings/graph_connections_style": {
 		"hint": PROPERTY_HINT_ENUM,
 		"hint_string": "Smooth,Sharp",
+	},
+	"BeGraph/graph_settings/graph_orientation": {
+		"hint": PROPERTY_HINT_ENUM,
+		"hint_string": "Vertical,Horizontal",
 	},
 }
 
@@ -103,12 +122,12 @@ func _enter_tree():
 	# removed _handles()/_edit()/_make_visible() below): it's simply always present from the
 	# moment the plugin is active. A BehaviorGraph only becomes editable here through the dock's
 	# own "New"/"Load" buttons.
-	_add_dock()
+	add_dock(dock)
 	dock.make_visible()
 
 # Removes every [ProjectSettings] entry written by this addon, removes the dock, unregisters the live graph debugger, and disconnects the filesystem-dock signal.
 func _exit_tree():
-	_remove_dock()
+	remove_dock(dock)
 	var fs_dock = get_editor_interface().get_file_system_dock()
 	fs_dock.resource_removed.disconnect(_on_resource_removed)
 	fs_dock.file_removed.disconnect(_on_file_removed)
@@ -122,10 +141,6 @@ func _exit_tree():
 	remove_autoload_singleton(DEBUG_BRIDGE_AUTOLOAD_NAME)
 	remove_debugger_plugin(_debugger_plugin)
 	_debugger_plugin = null
-
-# Called when the plugin is enabled; currently a no-op.
-func _enable_plugin() -> void:
-	pass
 
 func _connect_dock_buttons() -> void:
 	begraph_dock.save_button.pressed.connect(_on_save_pressed)
@@ -175,21 +190,6 @@ func _on_embed_pressed() -> void:
 		else:
 			push_error("\"%s\" is not a valid Behavior Graph" % path)
 	)
-
-func _disable_plugin() -> void:
-	_remove_dock()
-
-## Adds [member dock] to the editor (via [method EditorPlugin.add_dock]) if it isn't already added.
-func _add_dock() -> void:
-	if not _dock_added:
-		add_dock(dock)
-		_dock_added = true
-
-## Removes [member dock] from the editor if it is currently added.
-func _remove_dock() -> void:
-	if _dock_added:
-		remove_dock(dock)
-		_dock_added = false
 
 #region Graph opening / saving
 
@@ -257,12 +257,10 @@ func _on_save_as_pressed() -> void:
 
 func _on_new_pressed() -> void:
 	_open_file_dialog(EditorFileDialog.FILE_MODE_SAVE_FILE, func(path: String):
-		var err = ResourceSaver.save(BehaviorGraph.new(),path)
+		var err = ResourceSaver.save(BehaviorGraph.new(), path)
 		if err == OK:
-			_request_open_graph(ResourceLoader.load(path,"",ResourceLoader.CACHE_MODE_REPLACE_DEEP),true)
+			_request_open_graph(ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_REPLACE_DEEP), true)
 	)
-	begraph_dock.intro_container.visible = false
-	begraph_dock.graph_container.visible = true
 
 func _on_load_pressed() -> void:
 	_open_file_dialog(EditorFileDialog.FILE_MODE_OPEN_FILE, func(path: String):
@@ -304,6 +302,12 @@ func _save_graph_to(graph: Resource, path: String) -> bool:
 ## Writes every [ProjectSettings] entry owned by this addon: the node-scripts path, the null-variable color, the custom-categories list, the blackboard drag/drop colors, and the background/border colors for every base and custom node category. [br]
 ## Clears settings in the process if [param remove_all] is [code]true[/code]).
 func _sync_settings() -> void:
+	for old_key : String in LEGACY_HOTKEY_MIGRATIONS:
+		if ProjectSettings.has_setting(old_key):
+			var new_key : String = LEGACY_HOTKEY_MIGRATIONS[old_key]
+			if not ProjectSettings.has_setting(new_key):
+				ProjectSettings.set_setting(new_key, ProjectSettings.get_setting(old_key))
+			ProjectSettings.clear(old_key)
 
 	for key in SETTINGS:
 		var hint_info : Dictionary = SETTING_HINTS.get(key, {})

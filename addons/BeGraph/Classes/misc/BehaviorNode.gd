@@ -139,9 +139,6 @@ var _sequence_frame_entry : WeakRef = null
 	"condition_expected": 0,
 }
 
-## Every valid value for [code]decorator.type[/code] (the order the Tree UI lists them in, "none" aside).
-const DECORATOR_TYPES : PackedStringArray = ["none", "inverter", "force", "repeater", "time_limit", "cooldown", "delay", "condition"]
-
 ## Field defaults applied by [method set_decorator_type] whenever [member decorator] switches to a given type - only the fields that type actually reads.
 const DECORATOR_DEFAULTS : Dictionary = {
 	"none": {},
@@ -203,21 +200,6 @@ func set_decorator_field(field: StringName, value: Variant) -> void:
 	decorator[field] = value
 	decorator_changed.emit()
 	emit_changed()
-
-## Replaces the whole [member decorator] dictionary with [param snapshot] (stored as a copy),
-## resets per-cycle decorator runtime state and emits the same signals
-## set_decorator_type()/set_decorator_field() do. This is the shared undo/redo primitive for
-## decorator edits: by always restoring the *entire* dictionary rather than a single field, one
-## method covers both a type switch (set_decorator_type) and a single-field edit
-## (set_decorator_field) uniformly, and can be reused by any future decorator editor outside
-## BehaviorGraphNode's own Tree UI.
-func apply_decorator_snapshot(snapshot: Dictionary) -> void:
-	decorator = snapshot.duplicate()
-	_reset_decorator_state()
-	decorator_changed.emit()
-	emit_changed()
-
-
 
 ## Inverter: ticks the action and swaps SUCCESS/FAILURE; RUNNING (and ERROR) pass through unchanged.
 func _decorator_inverter(delta: float) -> Status:
@@ -646,13 +628,16 @@ func tick_condition(delta:float,index:int = 0) -> Status:
 	return _tick_target(target, delta)
 
 func _tick_target(target: StringName, delta: float) -> Status:
-	if target == &"": return Status.FAILURE
+	if target == &"": 
+		return Status.FAILURE
 	
 	var graph := get_graph()
-	if graph == null: return abort("lost graph reference")
+	if graph == null: 
+		return abort("lost graph reference")
 	
 	var target_node := graph.get_node(target)
-	if target_node == null: return Status.FAILURE
+	if target_node == null: 
+		return Status.FAILURE
 	
 	return target_node.do_tick(delta)
 
@@ -728,6 +713,7 @@ func to_debug_info() -> Dictionary:
 		"display_name": const_map.get("DISPLAY_NAME", node_category),
 		"input": input,
 		"output": output,
+		"allows_multiple_outputs": allows_multiple_outputs,
 		"position": position_in_graph,
 		"conditions": cond_texts,
 		"instruction": instruction,
@@ -769,11 +755,6 @@ func _connect_blackboard_signals() -> void:
 	var graph := get_graph()
 	if graph and not graph.blackboard_value_changed.is_connected(_on_blackboard_value_changed):
 		graph.blackboard_value_changed.connect(_on_blackboard_value_changed)
-
-func _disconnect_blackboard_signals() -> void:
-	var graph := get_graph()
-	if graph and graph.blackboard_value_changed.is_connected(_on_blackboard_value_changed):
-		graph.blackboard_value_changed.disconnect(_on_blackboard_value_changed)
 
 ## Subclasses may implement [code]func on_blackboard_property_changed(key: StringName) -> void[/code] to react when a bound blackboard variable changes while the node is RUNNING.
 func _on_blackboard_value_changed(key: StringName, _new_value: Variant) -> void:

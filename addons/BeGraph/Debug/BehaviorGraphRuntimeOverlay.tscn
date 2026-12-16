@@ -3,6 +3,50 @@
 [ext_resource type="Script" uid="uid://e2831n04ssit" path="res://addons/BeGraph/Debug/BehaviorGraphRuntimeOverlay.gd" id="1_script"]
 [ext_resource type="Script" uid="uid://bnxeuw7d74t5o" path="res://addons/BeGraph/Debug/BehaviorGraphDebugGraph.gd" id="2_debugview"]
 
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_info_label"]
+content_margin_left = 8.0
+content_margin_top = 4.0
+content_margin_right = 8.0
+content_margin_bottom = 4.0
+bg_color = Color(0.105882354, 0.105882354, 0.105882354, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_graph_panel"]
+bg_color = Color(0.09411765, 0.09411765, 0.09411765, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_legend"]
+content_margin_left = 8.0
+content_margin_top = 8.0
+content_margin_right = 8.0
+content_margin_bottom = 8.0
+bg_color = Color(0.16078432, 0.16078432, 0.16078432, 1)
+corner_radius_bottom_right = 8
+
+[sub_resource type="DPITexture" id="DPITexture_legend_dot"]
+_source = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>
+<svg
+   width=\"16\"
+   height=\"16\"
+   viewBox=\"-4 -4 297 297\"
+   fill=\"none\"
+   version=\"1.1\"
+   id=\"svg1\"
+   xmlns=\"http://www.w3.org/2000/svg\">
+  <path
+     d=\"m 284.11073,144.5 c 0,111.15653 -28.37433,139.61073 -139.53088,139.61073 C 33.423315,284.11073 4.8892645,255.74827 4.8892645,144.59172 4.8892645,33.435187 33.243975,4.8892645 144.40052,4.8892645 255.55707,4.8892645 284.11073,33.343456 284.11073,144.5 Z\"
+     fill=\"#ffffff\"
+     id=\"path1\" />
+</svg>
+"
+base_scale = 10.0
+
 [node name="BehaviorGraphRuntimeOverlay" type="CanvasLayer" unique_id=1360465774]
 layer = 100
 script = ExtResource("1_script")
@@ -54,18 +98,53 @@ size_flags_horizontal = 3
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
-text = "Nessun BehaviorAgent in esecuzione"
+text = "No BehaviorAgent running"
+
+[node name="BlackboardToggle" type="Button" parent="RootPanel/Content/Header" unique_id=1781893001]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Show/Hide the blackboard panel"
+toggle_mode = true
+text = "Show Blackboard"
+
+[node name="InfoRow" type="HBoxContainer" parent="RootPanel/Content" unique_id=1781893002]
+layout_mode = 2
+
+[node name="GraphLabel" type="Label" parent="RootPanel/Content/InfoRow" unique_id=1781893003]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_styles/normal = SubResource("StyleBoxFlat_info_label")
+text = "Graph: Waiting for a Behavior Agent..."
+
+[node name="RunningLabel" type="Label" parent="RootPanel/Content/InfoRow" unique_id=1781893004]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 2.0
+theme_override_styles/normal = SubResource("StyleBoxFlat_info_label")
+text = "Running: Waiting for a Behavior Agent..."
+clip_text = true
+text_overrun_behavior = 2
 
 [node name="ContentSplit" type="HSplitContainer" parent="RootPanel/Content" unique_id=397229479]
 layout_mode = 2
 size_flags_vertical = 3
 
-[node name="DebugView" type="GraphEdit" parent="RootPanel/Content/ContentSplit" unique_id=1781892559]
+[node name="GraphPanel" type="PanelContainer" parent="RootPanel/Content/ContentSplit" unique_id=1781893005]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+size_flags_stretch_ratio = 2.0
+
+[node name="DebugView" type="GraphEdit" parent="RootPanel/Content/ContentSplit/GraphPanel" unique_id=1781892559]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(600, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
+theme_override_styles/panel = SubResource("StyleBoxFlat_graph_panel")
 grid_pattern = 1
 minimap_enabled = false
 show_menu = false
@@ -75,7 +154,87 @@ show_minimap_button = false
 show_arrange_button = false
 script = ExtResource("2_debugview")
 
+[node name="LegendPanel" type="PanelContainer" parent="RootPanel/Content/ContentSplit/GraphPanel" unique_id=1781893006]
+layout_mode = 2
+size_flags_horizontal = 0
+size_flags_vertical = 0
+theme_override_styles/panel = SubResource("StyleBoxFlat_legend")
+
+[node name="VBoxContainer" type="VBoxContainer" parent="RootPanel/Content/ContentSplit/GraphPanel/LegendPanel" unique_id=1781893007]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="RootPanel/Content/ContentSplit/GraphPanel/LegendPanel/VBoxContainer" unique_id=1781893008]
+layout_mode = 2
+text = "-LEGEND-"
+horizontal_alignment = 1
+
+[node name="HBoxContainer" type="HBoxContainer" parent="RootPanel/Content/ContentSplit/GraphPanel/LegendPanel/VBoxContainer" unique_id=1781893009]
+layout_mode = 2
+
+[node name="TextureRect" type="TextureRect" parent="RootPanel/Content/ContentSplit/GraphPanel/LegendPanel/VBoxContainer/HBoxContainer" unique_id=1781893010]
+modulate = Color(0.3764706, 0.8745098, 0.4392157, 1)
+layout_mode = 2
+offset_transform_enabled = true
+offset_transform_scale = Vector2(0.8, 0.8)
+texture = SubResource("DPITexture_legend_dot")
+expand_mode = 2
+stretch_mode = 5
+
+[node name="Label" type="Label" parent="RootPanel/Content/ContentSplit/GraphPanel/LegendPanel/VBoxContainer/HBoxContainer" unique_id=1781893011]
+layout_mode = 2
+text = "SUCCESS"
+
+[node name="HBoxContainer2" type="HBoxContainer" parent="RootPanel/Content/ContentSplit/GraphPanel/LegendPanel/VBoxContainer" unique_id=1781893012]
+layout_mode = 2
+
+[node name="TextureRect" type="TextureRect" parent="RootPanel/Content/ContentSplit/GraphPanel/LegendPanel/VBoxContainer/HBoxContainer2" unique_id=1781893013]
+modulate = Color(1, 0, 0.23529412, 1)
+layout_mode = 2
+offset_transform_enabled = true
+offset_transform_scale = Vector2(0.8, 0.8)
+texture = SubResource("DPITexture_legend_dot")
+expand_mode = 2
+stretch_mode = 5
+
+[node name="Label" type="Label" parent="RootPanel/Content/ContentSplit/GraphPanel/LegendPanel/VBoxContainer/HBoxContainer2" unique_id=1781893014]
+layout_mode = 2
+text = "FAILURE"
+
+[node name="HBoxContainer3" type="HBoxContainer" parent="RootPanel/Content/ContentSplit/GraphPanel/LegendPanel/VBoxContainer" unique_id=1781893015]
+layout_mode = 2
+
+[node name="TextureRect" type="TextureRect" parent="RootPanel/Content/ContentSplit/GraphPanel/LegendPanel/VBoxContainer/HBoxContainer3" unique_id=1781893016]
+modulate = Color(1, 0.8745098, 0.4392157, 1)
+layout_mode = 2
+offset_transform_enabled = true
+offset_transform_scale = Vector2(0.8, 0.8)
+texture = SubResource("DPITexture_legend_dot")
+expand_mode = 2
+stretch_mode = 5
+
+[node name="Label" type="Label" parent="RootPanel/Content/ContentSplit/GraphPanel/LegendPanel/VBoxContainer/HBoxContainer3" unique_id=1781893017]
+layout_mode = 2
+text = "RUNNING"
+
+[node name="HBoxContainer4" type="HBoxContainer" parent="RootPanel/Content/ContentSplit/GraphPanel/LegendPanel/VBoxContainer" unique_id=1781893018]
+layout_mode = 2
+
+[node name="TextureRect" type="TextureRect" parent="RootPanel/Content/ContentSplit/GraphPanel/LegendPanel/VBoxContainer/HBoxContainer4" unique_id=1781893019]
+modulate = Color(0.85, 0.25, 0.95, 1)
+layout_mode = 2
+offset_transform_enabled = true
+offset_transform_scale = Vector2(0.8, 0.8)
+texture = SubResource("DPITexture_legend_dot")
+expand_mode = 2
+stretch_mode = 5
+
+[node name="Label" type="Label" parent="RootPanel/Content/ContentSplit/GraphPanel/LegendPanel/VBoxContainer/HBoxContainer4" unique_id=1781893020]
+layout_mode = 2
+text = "ERROR"
+
 [node name="BlackboardPanel" type="PanelContainer" parent="RootPanel/Content/ContentSplit" unique_id=54850383]
+unique_name_in_owner = true
+visible = false
 custom_minimum_size = Vector2(260, 0)
 layout_mode = 2
 

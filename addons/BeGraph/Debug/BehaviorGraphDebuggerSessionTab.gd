@@ -21,25 +21,7 @@ extends VBoxContainer
 var _blackboard_rows : Dictionary = {}
 
 func _ready() -> void:
-	blackboard_toggle.toggled.connect(func(pressed: bool): 
-		blackboard_panel.visible = pressed
-		blackboard_toggle.text = "Hide Blackboard" if pressed else "Show Blackboard"
-		)
-	blackboard_panel.visible = blackboard_toggle.button_pressed
-	_setup_blackboard_tree()
-
-func _setup_blackboard_tree() -> void:
-	blackboard_tree.columns = 2
-	blackboard_tree.hide_root = true
-	blackboard_tree.column_titles_visible = true
-	blackboard_tree.set_column_title(0, "Name")
-	blackboard_tree.set_column_title(1, "Value")
-	blackboard_tree.set_column_expand(0, true)
-	blackboard_tree.set_column_expand_ratio(0,1)
-	blackboard_tree.set_column_expand_ratio(1,3)
-	blackboard_tree.set_column_custom_minimum_width(0, 28)
-	blackboard_tree.set_column_expand(1, true)
-	blackboard_tree.create_item()
+	BG.setup_blackboard_panel(blackboard_tree, blackboard_toggle, blackboard_panel)
 
 ## Fully rebuilds [member blackboard_tree] from [param blackboard] - a [code]{variable name (String): [type:int, value]}[/code] Dictionary, the shape [BehaviorGraphDebuggerPlugin] caches per agent. Called whenever the selected agent changes (or its graph gets (re)announced).
 func set_blackboard(blackboard: Dictionary) -> void:

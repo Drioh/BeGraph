@@ -9,19 +9,19 @@ extends GraphEdit
 const NODE_PATH = "res://addons/BeGraph/Classes/Nodes/"
 ## ProjectSettings key holding additional node directories (PackedStringArray) to scan.
 const CUSTOM_NODES_PATHS_SETTING = "BeGraph/general_settings/custom_nodes_paths"
-## ProjectSettings key controlling the graph grid visibility/pattern (0 = No Grid, 1 = Lines, 2 = Dots).
-const GRAPH_GRID_STYLE_SETTING = "BeGraph/graph_settings/graph_grid_style"
-## ProjectSettings key controlling the connection line rendering style (0 = Smooth, 1 = Sharp).
-const GRAPH_CONNECTIONS_STYLE_SETTING = "BeGraph/graph_settings/graph_connections_style"
-
-enum GridStyle { NO_GRID, LINES, DOTS }
-enum ConnectionsStyle { SMOOTH, SHARP }
 ## Scene instantiated for each new [BehaviorGraphNode].
 const NODE = preload("res://addons/BeGraph/UI/BehaviorGraphNode.tscn")
 ## Offset (graph coordinates) applied to duplicated nodes so they don't land exactly on top of the originals.
 const DUPLICATE_OFFSET :Vector2= Vector2(40, 40)
+## Quick-create node hotkeys: [setting_path, default_key_name, fallback_key, node_script_path].
+const QUICK_CREATE_HOTKEYS : Array = [
+	[BehaviorGraphLayout.CREATE_COMMENT_KEY_SETTING, "C", KEY_C, "res://addons/BeGraph/Classes/Nodes/CommentNode.gd"],
+	[BehaviorGraphLayout.CREATE_PRINT_KEY_SETTING, "P", KEY_P, "res://addons/BeGraph/Classes/Nodes/Actions/Debug/Print.gd"],
+	[BehaviorGraphLayout.CREATE_PRINT_STRING_KEY_SETTING, "S", KEY_S, "res://addons/BeGraph/Classes/Nodes/Actions/Debug/Print String.gd"],
+	[BehaviorGraphLayout.CREATE_PUSH_ERROR_KEY_SETTING, "E", KEY_E, "res://addons/BeGraph/Classes/Nodes/Actions/Debug/Push Error.gd"],
+	[BehaviorGraphLayout.CREATE_PUSH_WARNING_KEY_SETTING, "W", KEY_W, "res://addons/BeGraph/Classes/Nodes/Actions/Debug/Push Warning.gd"],
+]
 
-const PORT_GRAB_RADIUS :float = 16.0
 ## Snapshot taken by [method copy_selected_nodes]: [code]{"nodes": Array[BehaviorNode], "connections": Array[Dictionary]}[/code].[br]
 ## It only holds [BehaviorNode] resources (never visual [GraphNode]s), detached from any graph.
 var _clipboard : Dictionary = {}
@@ -47,13 +47,23 @@ var _last_popup_local_pos: Vector2 = Vector2.ZERO
 var _node_catalog_cache: Dictionary = {}
 ## Cached script metadata for node creation popup: path -> Dictionary.
 var _script_metadata_cache: Dictionary = {}
-## Cached connection line style from [constant GRAPH_CONNECTIONS_STYLE_SETTING].
-var _connections_style: int = ConnectionsStyle.SMOOTH
+## Cached connection line style from [constant BehaviorGraphLayout.GRAPH_CONNECTIONS_STYLE_SETTING].
+var _connections_style: int = BehaviorGraphLayout.ConnectionsStyle.SMOOTH
+## Cached graph layout orientation from [constant BehaviorGraphLayout.GRAPH_ORIENTATION_SETTING].
+var _orientation: int = BehaviorGraphLayout.Orientation.VERTICAL
+## Cached hotkeys resolved from [ProjectSettings].
+var _focus_key: Key = KEY_F
+var _mute_key: Key = KEY_M
+var _breakpoint_key: Key = KEY_B
+var _toggle_frame_key: Key = KEY_G
+var _quick_create_hotkeys: Dictionary[Key, String] = {}
 #endregion
 
 ## Emitted whenever the selection changes to a single [BehaviorGraphNodeBase]; carries its
 ## underlying [BehaviorNode], or [code]null[/code] when nothing is selected.
 signal selected_node_changed(node: BehaviorNode)
+## Emitted whenever frame attachments change (attach, detach, delete, undo/redo).
+signal frame_attachments_changed
 
 #region Lifecycle
 
@@ -92,47 +102,49 @@ func _exit_tree() -> void:
 	if ProjectSettings.settings_changed.is_connected(_apply_graph_settings):
 		ProjectSettings.settings_changed.disconnect(_apply_graph_settings)
 
-func _apply_graph_settings() -> void:
-	var grid_style : int = int(ProjectSettings.get_setting(GRAPH_GRID_STYLE_SETTING, GridStyle.LINES))
-	match grid_style:
-		GridStyle.NO_GRID:
-			show_grid = false
-		GridStyle.LINES:
-			show_grid = true
-			grid_pattern = GraphEdit.GRID_PATTERN_LINES
-		GridStyle.DOTS:
-			show_grid = true
-			grid_pattern = GraphEdit.GRID_PATTERN_DOTS
+func get_orientation() -> int:
+	return _orientation
 
-	_connections_style = int(ProjectSettings.get_setting(GRAPH_CONNECTIONS_STYLE_SETTING, ConnectionsStyle.SMOOTH))
-	queue_redraw()
-	for child in get_children(true):
-		if child is CanvasItem and child is not GraphElement:
-			child.queue_redraw()
+func _apply_graph_settings() -> void:
+	BehaviorGraphLayout.apply_grid_style(self)
+	_connections_style = BehaviorGraphLayout.get_connections_style()
+	_orientation = BehaviorGraphLayout.get_orientation()
+	_focus_key = BG.resolve_keycode_setting(BehaviorGraphLayout.FOCUS_GRAPH_KEY_SETTING, "F", KEY_F)
+	_mute_key = BG.resolve_keycode_setting(BehaviorGraphLayout.TOGGLE_MUTE_KEY_SETTING, "M", KEY_M)
+	_breakpoint_key = BG.resolve_keycode_setting(BehaviorGraphLayout.TOGGLE_BREAKPOINT_KEY_SETTING, "B", KEY_B)
+	_toggle_frame_key = BG.resolve_keycode_setting(BehaviorGraphLayout.TOGGLE_FRAME_KEY_SETTING, "G", KEY_G)
+	_quick_create_hotkeys.clear()
+	for entry in QUICK_CREATE_HOTKEYS:
+		var k : Key = BG.resolve_keycode_setting(entry[0], entry[1], entry[2])
+		_quick_create_hotkeys[k] = entry[3]
+	BehaviorGraphLayout.redraw_graph(self)
 
 func _invalidate_node_catalog_cache() -> void:
 	_node_catalog_cache.clear()
 	_script_metadata_cache.clear()
 
 func _input(event: InputEvent) -> void:
-	if not is_visible_in_tree() or current_graph == null:
+	if current_graph == null:
 		return
-	if not (event is InputEventKey and event.pressed and not event.echo):
-		return
-	var key_event := event as InputEventKey
-
-	var focus_owner := get_viewport().gui_get_focus_owner() if get_viewport() else null
-	if focus_owner is LineEdit or focus_owner is TextEdit:
-		return
-
-	var graph_focused : bool = (focus_owner != null and (focus_owner == self or is_ancestor_of(focus_owner)))
-	var mouse_inside : bool = Rect2(Vector2.ZERO, size).has_point(get_local_mouse_position())
-	if not graph_focused and not mouse_inside:
+	var key_event := BehaviorGraphLayout.get_graph_key_event(self, event)
+	if key_event == null:
 		return
 
 	if not key_event.ctrl_pressed and not key_event.alt_pressed and not key_event.shift_pressed:
-		if key_event.keycode == KEY_F:
+		if key_event.keycode == _focus_key:
 			focus_selection()
+			get_viewport().set_input_as_handled()
+		elif key_event.keycode == _mute_key:
+			toggle_selected_nodes_debug_flag(&"mute")
+			get_viewport().set_input_as_handled()
+		elif key_event.keycode == _breakpoint_key:
+			toggle_selected_nodes_debug_flag(&"breakpoint")
+			get_viewport().set_input_as_handled()
+		elif key_event.keycode == _toggle_frame_key:
+			toggle_frame_on_selection()
+			get_viewport().set_input_as_handled()
+		elif _quick_create_hotkeys.has(key_event.keycode):
+			_quick_create_node(_quick_create_hotkeys[key_event.keycode])
 			get_viewport().set_input_as_handled()
 		return
 
@@ -153,25 +165,86 @@ func _input(event: InputEvent) -> void:
 			duplicate_selected_nodes()
 			get_viewport().set_input_as_handled()
 
-## Centers [member scroll_offset] on the currently selected [GraphElement]s, or on all [GraphElement]s in the graph if none are selected.
-func focus_selection() -> void:
-	var targets : Array[GraphElement] = []
-	var all_elements : Array[GraphElement] = []
-	for child in get_children():
-		var el := child as GraphElement
-		if el == null or not el.visible:
+## Group-toggles [param flag] ([code]&"mute"[/code] or [code]&"breakpoint"[/code]) on every eligible selected node:
+## if at least one selected node does not have it enabled, enables it on all of them; otherwise disables it on all.
+func toggle_selected_nodes_debug_flag(flag: StringName) -> void:
+	var targets : Array[BehaviorNode] = []
+	for gn in _get_selected_nodes():
+		if gn.node == null:
 			continue
-		all_elements.append(el)
-		if el.selected:
-			targets.append(el)
-	if targets.is_empty():
-		targets = all_elements
+		if (flag == &"mute" and gn.node.mutable) or (flag == &"breakpoint" and gn.node.breakpointable):
+			targets.append(gn.node)
 	if targets.is_empty():
 		return
-	var bounds := Rect2(targets[0].position_offset, targets[0].size)
-	for el in targets:
-		bounds = bounds.merge(Rect2(el.position_offset, el.size))
-	scroll_offset = bounds.get_center() * zoom - size * 0.5
+	var enable : bool = false
+	for bn in targets:
+		var is_enabled : bool = bn.mute_enabled if flag == &"mute" else bn.breakpoint_enabled
+		if not is_enabled:
+			enable = true
+			break
+	set_nodes_debug_flag(targets, flag, enable)
+
+## Sets [param flag] ([code]&"mute"[/code] or [code]&"breakpoint"[/code]) to [param enabled] on [param nodes]
+## as a single undoable action, enforcing mutual exclusion between Mute and Breakpoint.
+func set_nodes_debug_flag(nodes: Array, flag: StringName, enabled: bool) -> void:
+	var before : Dictionary = {}
+	var after : Dictionary = {}
+	for n in nodes:
+		var bn := n as BehaviorNode
+		if bn == null:
+			continue
+		if (flag == &"mute" and not bn.mutable) or (flag == &"breakpoint" and not bn.breakpointable):
+			continue
+		var prev_state := [bn.mute_enabled, bn.breakpoint_enabled]
+		var next_mute : bool = enabled if flag == &"mute" else (false if enabled else bn.mute_enabled)
+		var next_bp : bool = enabled if flag == &"breakpoint" else (false if enabled else bn.breakpoint_enabled)
+		var next_state := [next_mute, next_bp]
+		if prev_state == next_state:
+			continue
+		before[bn] = prev_state
+		after[bn] = next_state
+	if before.is_empty():
+		return
+
+	_apply_debug_flags(after)
+	if undo_redo != null:
+		var verb : String = "Mute" if flag == &"mute" else "Breakpoint"
+		var action_name : String = "%s %s" % ["Enable" if enabled else "Disable", verb]
+		undo_redo.create_action(action_name, UndoRedo.MERGE_DISABLE, current_graph)
+		undo_redo.add_do_method(self, &"_apply_debug_flags", after)
+		undo_redo.add_undo_method(self, &"_apply_debug_flags", before)
+		undo_redo.commit_action(false)
+
+func _apply_debug_flags(states: Dictionary) -> void:
+	for bn in states:
+		if bn is not BehaviorNode:
+			continue
+		var pair : Array = states[bn]
+		bn.mute_enabled = pair[0]
+		bn.breakpoint_enabled = pair[1]
+		bn.emit_changed()
+
+## Centers [member scroll_offset] on the currently selected [GraphElement]s, or on all [GraphElement]s in the graph if none are selected.
+func focus_selection() -> void:
+	BehaviorGraphLayout.focus_selection(self)
+
+func _quick_create_node(script_path: String) -> void:
+	var mouse_pos : Vector2 = get_local_mouse_position()
+	_last_popup_local_pos = mouse_pos if Rect2(Vector2.ZERO, size).has_point(mouse_pos) else size * 0.5
+	add_node(script_path)
+
+## If at least one selected node is inside a frame, detaches every framed node in the selection; otherwise wraps the selection in a new frame.
+func toggle_frame_on_selection() -> void:
+	if current_graph == null:
+		return
+	var selected := _get_selected_nodes()
+	if selected.is_empty():
+		return
+	for gn in selected:
+		if get_element_frame(gn.name) != null:
+			detach_selected_nodes_from_frame()
+			return
+	create_frame_from_selection()
 #endregion
 
 
@@ -210,13 +283,10 @@ func set_graph(graph: BehaviorGraph) -> void:
 		var to_name := StringName(connection.get("to_node", &""))
 		if not current_graph.nodes.has(from_name) or not current_graph.nodes.has(to_name):
 			continue
-		var normalized : Dictionary = {
-			"from_node": from_name,
-			"from_port": int(connection.get("from_port", 0)),
-			"to_node": to_name,
-			"to_port": int(connection.get("to_port", 0)),
-			"keep_alive": false,
-		}
+		var normalized : Dictionary = _make_connection(
+			from_name, int(connection.get("from_port", 0)),
+			to_name, int(connection.get("to_port", 0))
+		)
 		valid_connections.append(normalized)
 		var f_bn : BehaviorNode = current_graph.nodes[from_name]
 		var t_bn : BehaviorNode = current_graph.nodes[to_name]
@@ -273,19 +343,9 @@ func add_node(script_path: String = "") -> BehaviorGraphNodeBase:
 ## Shared instantiation step: builds the visual node for [param behavior_node] at [param position],
 ## optionally forcing its name to [param forced_name] (used so redo recreates the exact same name).
 func _instantiate_node(behavior_node: BehaviorNode, position: Vector2, forced_name: StringName = &"") -> BehaviorGraphNodeBase:
-	behavior_node._graph_ref = weakref(current_graph) 
-	var node: BehaviorGraphNodeBase = _scene_for(behavior_node).instantiate()
-	add_child(node)
-	if forced_name != &"":
-		node.name = forced_name
-
-	node.graph_edit = self
-	node.position_offset = position
+	behavior_node.resource_name = forced_name if forced_name != &"" else _generate_unique_node_name()
 	behavior_node.position_in_graph = position
-	node.set_node(behavior_node)
-
-	current_graph.add_node(behavior_node)  
-	return node
+	return load_node(behavior_node, true)
 
 ## Redo half of [method add_node].
 func _do_create_node(script_path: String, node_name: StringName, position: Vector2) -> void:
@@ -353,20 +413,7 @@ func _on_delete_nodes_request(nodes: Array[StringName], action_verb: String = "D
 	for n in to_delete:
 		var element := get_node_or_null(NodePath(n))
 		if element is BehaviorGraphFrame:
-			var frame := element as BehaviorGraphFrame
-			var snapshot : Dictionary = {
-				"name": n,
-				"resource": frame.frame,
-				"title": frame.frame.frame_title,
-				"tint_color": frame.frame.tint_color,
-				"position": frame.frame.position_in_graph,
-				"size": frame.frame.frame_size,
-				"autoshrink": frame.frame.autoshrink,
-				"is_sequence": frame.frame.is_sequence,
-				"memory": frame.frame.memory,
-				"attached": get_attached_nodes_of_frame(n).duplicate(),
-			}
-			frame_snapshots[n] = snapshot
+			frame_snapshots[n] = _capture_frame_snapshot(element as BehaviorGraphFrame)
 		elif element is BehaviorGraphNodeBase:
 			deleted_behavior_nodes[n] = (element as BehaviorGraphNodeBase).node
 
@@ -424,10 +471,21 @@ func _do_remove_frame(snapshot: Dictionary) -> void:
 		remove_child(el)
 		el.queue_free()
 
-func _do_recreate_frame(snapshot: Dictionary) -> void:
-	if has_node(NodePath(snapshot["name"])): return
-	
-	var frame_resource : BehaviorFrame = snapshot["resource"]
+func _capture_frame_snapshot(frame: BehaviorGraphFrame) -> Dictionary:
+	return {
+		"name": StringName(frame.name),
+		"resource": frame.frame,
+		"title": frame.frame.frame_title,
+		"tint_color": frame.frame.tint_color,
+		"position": frame.frame.position_in_graph,
+		"size": frame.frame.frame_size,
+		"autoshrink": frame.frame.autoshrink,
+		"is_sequence": frame.frame.is_sequence,
+		"memory": frame.frame.memory,
+		"attached": get_attached_nodes_of_frame(frame.name).duplicate(),
+	}
+
+func _apply_frame_snapshot(frame_resource: BehaviorFrame, snapshot: Dictionary) -> void:
 	frame_resource.frame_title = snapshot["title"]
 	frame_resource.tint_color = snapshot["tint_color"]
 	frame_resource.position_in_graph = snapshot["position"]
@@ -436,6 +494,12 @@ func _do_recreate_frame(snapshot: Dictionary) -> void:
 	frame_resource.is_sequence = snapshot.get("is_sequence", false)
 	frame_resource.memory = snapshot.get("memory", false)
 	frame_resource.attached_nodes = (snapshot["attached"] as Array).duplicate()
+
+func _do_recreate_frame(snapshot: Dictionary) -> void:
+	if has_node(NodePath(snapshot["name"])): return
+	
+	var frame_resource : BehaviorFrame = snapshot["resource"]
+	_apply_frame_snapshot(frame_resource, snapshot)
 	current_graph.add_node(frame_resource)
 	load_frame(frame_resource)
 	
@@ -468,17 +532,14 @@ func connect_nodes(from_node: StringName, from_port: int, to_node: StringName, t
 		push_error("Output %d of node %s is a condition and already has a connection" % [from_port, from_node])
 		return
 
-	if not has_conditions and not f_node.node.allows_multiple_outputs and from_node in get_connection_starting_nodes():
+	if not has_conditions and not f_node.node.allows_multiple_outputs and not get_connection_list_from_node(from_node).is_empty():
 		push_error("Node %s does not allow multiple outputs" % from_node)
 		return
 
-	var c: Dictionary = {
-		"from_node": StringName(from_node.validate_node_name()),
-		"from_port": from_port,
-		"to_node": StringName(to_node.validate_node_name()),
-		"to_port": to_port,
-		"keep_alive": false
-	}
+	var c: Dictionary = _make_connection(
+		StringName(from_node.validate_node_name()), from_port,
+		StringName(to_node.validate_node_name()), to_port
+	)
 
 	_do_connect(c)
 	if undo_redo != null:
@@ -489,13 +550,7 @@ func connect_nodes(from_node: StringName, from_port: int, to_node: StringName, t
 
 ## Removes a connection: updates the source [BehaviorNode] via [method BehaviorNode.remove_next], [member BehaviorGraph.connections], and the visual connection.
 func disconnect_nodes(from_node: StringName, from_port: int, to_node: StringName, to_port: int) -> void:
-	var c: Dictionary = {
-		"from_node": from_node,
-		"from_port": from_port,
-		"to_node": to_node,
-		"to_port": to_port,
-		"keep_alive": false
-	}
+	var c: Dictionary = _make_connection(from_node, from_port, to_node, to_port)
 	_do_disconnect(c)
 	if undo_redo != null:
 		undo_redo.create_action("Disconnect %s -> %s" % [from_node, to_node], UndoRedo.MERGE_DISABLE, current_graph)
@@ -514,7 +569,6 @@ func _do_connect(c: Dictionary) -> void:
 	current_graph.add_connection(c)
 		
 	connect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
-	_refresh_frame_buttons()
 
 func _do_disconnect(c: Dictionary) -> void:
 	var f_node: BehaviorGraphNodeBase = get_node_or_null(NodePath(c["from_node"]))
@@ -524,7 +578,6 @@ func _do_disconnect(c: Dictionary) -> void:
 	f_node.node.remove_next(t_node.node, c["from_port"])
 	current_graph.remove_connection(c)
 	disconnect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
-	_refresh_frame_buttons()
 
 ## Batched variants of _do_connect/_do_disconnect, used wherever several connections must be
 ## (re)created or severed as part of the same undo/redo step (delete, paste, embed) - one
@@ -537,14 +590,14 @@ func _do_disconnect_many(conns: Array[Dictionary]) -> void:
 	for c in conns:
 		_do_disconnect(c)
 
-## Names of every node that is the source of at least one connection.
-func get_connection_starting_nodes() -> Array[StringName]:
-	var ret: Array[StringName] = []
-	for c in connections:
-		if c["from_node"] in ret: continue
-		
-		ret.append(c["from_node"])
-	return ret
+func _make_connection(from_node: StringName, from_port: int, to_node: StringName, to_port: int) -> Dictionary:
+	return {
+		"from_node": from_node,
+		"from_port": from_port,
+		"to_node": to_node,
+		"to_port": to_port,
+		"keep_alive": false,
+	}
 
 ## Returns [code]true[/code] if [param from_node] already has a connection from [param from_port].
 func is_connection_from_node_from_port_enabled(from_node: StringName, from_port: int) -> bool:
@@ -593,7 +646,7 @@ func _get_graph_node_at(local_pos: Vector2) -> BehaviorGraphNodeBase:
 			return graph_node
 	return null
 
-## Opens the context menu (Copy, Cut, Frame) for [param clicked_node] and the current selection without opening the graph creation popup.
+## Opens the context menu (Copy, Cut, Frame, Free from Frame, Delete) for [param clicked_node] and the current selection without opening the graph creation popup.
 func show_node_context_menu(clicked_node: BehaviorGraphNodeBase) -> void:
 	if current_graph == null or clicked_node == null:
 		return
@@ -602,17 +655,33 @@ func show_node_context_menu(clicked_node: BehaviorGraphNodeBase) -> void:
 		clicked_node.selected = true
 		selected_node_changed.emit(clicked_node.node)
 
+	var selected := _get_selected_nodes()
+	var has_framed : bool = false
+	for gn in selected:
+		if get_element_frame(gn.name) != null:
+			has_framed = true
+			break
+
 	var menu := PopupMenu.new()
 	menu.add_item("Copy", 0)
 	menu.add_item("Cut", 1)
 	menu.add_separator()
 	menu.add_item("Frame", 2)
+	if has_framed:
+		menu.add_item("Free from Frame", 3)
+	menu.add_separator()
+	menu.add_item("Delete", 4)
 
 	menu.id_pressed.connect(func(id: int):
 		match id:
 			0: copy_selected_nodes()
 			1: _on_cut_nodes_request()
 			2: create_frame_from_selection()
+			3: detach_selected_nodes_from_frame()
+			4:
+				var names : Array[StringName] = _get_selected_node_names()
+				if not names.is_empty():
+					_on_delete_nodes_request(names)
 	)
 	menu.popup_hide.connect(func():
 		if is_instance_valid(menu):
@@ -686,21 +755,20 @@ func _append_custom_node_paths(root_popup: PopupMenu) -> void:
 			folder_name = trimmed
 
 		var custom_sub := _build_node_popup(trimmed)
-		
-		if custom_sub == null: continue
-		if custom_sub.item_count == 0:
-			custom_sub.queue_free()
-			continue
+		_add_folder_submenu(root_popup, folder_name, custom_sub)
 
-		custom_sub.name = folder_name
-		root_popup.add_submenu_node_item(folder_name, custom_sub)
-		var item_idx := root_popup.item_count - 1
-		
-		if !Engine.is_editor_hint(): continue
-		
+func _add_folder_submenu(parent: PopupMenu, label: String, sub: PopupMenu) -> void:
+	if sub == null:
+		return
+	if sub.item_count == 0:
+		sub.queue_free()
+		return
+	sub.name = label
+	parent.add_submenu_node_item(label, sub)
+	if Engine.is_editor_hint():
 		var theme := EditorInterface.get_editor_theme()
 		if theme and theme.has_icon("Folder", "EditorIcons"):
-			root_popup.set_item_icon(item_idx, theme.get_icon("Folder", "EditorIcons"))
+			parent.set_item_icon(parent.item_count - 1, theme.get_icon("Folder", "EditorIcons"))
 
 ## Recursively mirrors [param path]'s folder structure into a [PopupMenu]: subfolders become submenus (dropped if empty), [code].gd[/code] files become items labeled via [method _script_metadata]. Uses [member _node_catalog_cache] and [member _script_metadata_cache] to avoid repeated disk I/O. Returns [code]null[/code] if [param path] doesn't exist.
 func _build_node_popup(path: String, is_root: bool = false) -> PopupMenu:
@@ -735,20 +803,7 @@ func _build_node_popup(path: String, is_root: bool = false) -> PopupMenu:
 		popup.add_separator()
 	
 	for dir_name in dirs:
-		var sub: PopupMenu = _build_node_popup(path.path_join(dir_name))
-		if sub == null: continue
-		if sub.item_count == 0:
-			sub.queue_free()
-			continue
-		
-		sub.name = dir_name
-
-		popup.add_submenu_node_item(dir_name, sub)
-		var item_idx := popup.item_count - 1
-		if Engine.is_editor_hint():
-			var theme := EditorInterface.get_editor_theme()
-			if theme and theme.has_icon("Folder", "EditorIcons"):
-				popup.set_item_icon(item_idx, theme.get_icon("Folder", "EditorIcons"))
+		_add_folder_submenu(popup, dir_name, _build_node_popup(path.path_join(dir_name)))
 
 	for file_name in files:
 		if not file_name.ends_with(".gd"): continue
@@ -800,7 +855,6 @@ func _script_metadata(path: String) -> Dictionary:
 	var meta : Dictionary = {
 		"label": consts.get("DISPLAY_NAME", path.get_file().get_basename()),
 		"icon": load(consts["DISPLAY_ICON"]) if consts.has("DISPLAY_ICON") else null,
-		"scene": load(consts["DISPLAY_SCENE"]) if consts.has("DISPLAY_SCENE") else null,
 		"info": consts.get("DISPLAY_INFO","No info has been provided for this node"),
 		"has_input": has_input,
 	}
@@ -825,9 +879,7 @@ func copy_selected_nodes() -> void:
 ## Copies the selected nodes, then deletes them.
 func _on_cut_nodes_request() -> void:
 	copy_selected_nodes()
-	var names : Array[StringName] = []
-	for graph_node in _get_selected_nodes():
-		names.append(graph_node.name)
+	var names : Array[StringName] = _get_selected_node_names()
 	if names.is_empty(): return
 	
 	_on_delete_nodes_request(names, "Cut")
@@ -963,13 +1015,7 @@ func _clone_nodes_and_connections(sources: Array, source_connections: Array, off
 		if added_conn_keys.has(sig):
 			return
 		added_conn_keys[sig] = true
-		new_connections.append({
-			"from_node": from_new,
-			"from_port": from_port,
-			"to_node": to_new,
-			"to_port": to_port,
-			"keep_alive": false,
-		})
+		new_connections.append(_make_connection(from_new, from_port, to_new, to_port))
 		var from_copy : BehaviorNode = copy_by_name.get(from_new, null)
 		var to_copy : BehaviorNode = copy_by_name.get(to_new, null)
 		if from_copy != null and to_copy != null:
@@ -1019,6 +1065,12 @@ func _get_selected_nodes() -> Array[BehaviorGraphNodeBase]:
 		if graph_node == null or !graph_node.selected: continue
 		
 		ret.append(graph_node)
+	return ret
+
+func _get_selected_node_names() -> Array[StringName]:
+	var ret : Array[StringName] = []
+	for graph_node in _get_selected_nodes():
+		ret.append(StringName(graph_node.name))
 	return ret
 
 func _deselect_all() -> void:
@@ -1131,7 +1183,7 @@ func load_frame(frame_node: BehaviorFrame) -> BehaviorGraphFrame:
 		frame.track(element)
 	if frame_node.autoshrink and not frame_node.attached_nodes.is_empty():
 		frame.autoshrink_enabled = true
-	_refresh_frame_buttons()
+	frame_attachments_changed.emit()
 	return frame
 
 ## GraphEdit only emits this signal: attaching is up to us.
@@ -1159,41 +1211,41 @@ func _on_elements_linked_to_frame(elements: Array, frame_name: StringName) -> vo
 		undo_redo.add_undo_method(self, &"_unlink_elements_from_frame", element_names, previous_frame_of)
 		undo_redo.commit_action(false)
 
-func _link_elements_to_frame(element_names: Array[StringName], frame_name: StringName) -> void:
+func _detach_element_from_frame(n: StringName, expected_frame: BehaviorGraphFrame = null) -> void:
+	var element := get_node_or_null(NodePath(n)) as GraphElement
+	if element == null:
+		return
+	var current_frame := get_element_frame(n) as BehaviorGraphFrame
+	if current_frame == null or (expected_frame != null and current_frame != expected_frame):
+		return
+	detach_graph_element_from_frame(n)
+	current_frame.untrack(element)
+
+func _attach_element_to_frame(n: StringName, frame_name: StringName) -> void:
+	if frame_name == &"":
+		return
 	var frame := get_node_or_null(NodePath(frame_name)) as BehaviorGraphFrame
-	if frame == null: return
-	
+	var element := get_node_or_null(NodePath(n)) as GraphElement
+	if frame == null or element == null:
+		return
+	var current_frame := get_element_frame(n) as BehaviorGraphFrame
+	if current_frame != null and current_frame != frame:
+		detach_graph_element_from_frame(n)
+		current_frame.untrack(element)
+	attach_graph_element_to_frame(n, frame_name)
+	frame.track(element)
+
+func _link_elements_to_frame(element_names: Array[StringName], frame_name: StringName) -> void:
+	if get_node_or_null(NodePath(frame_name)) is not BehaviorGraphFrame:
+		return
 	for n in element_names:
-		var element := get_node_or_null(NodePath(n)) as GraphElement
-		if element == null: continue
-		
-		var current_frame := get_element_frame(n) as BehaviorGraphFrame
-		if current_frame != null and current_frame != frame:
-			detach_graph_element_from_frame(n)
-			current_frame.untrack(element)
-		
-		attach_graph_element_to_frame(n, frame_name)
-		frame.track(element)
+		_attach_element_to_frame(n, frame_name)
 	_sync_frame_attachments()
 
 func _unlink_elements_from_frame(element_names: Array[StringName], previous_frame_of: Dictionary) -> void:
 	for n in element_names:
-		var element := get_node_or_null(NodePath(n)) as GraphElement
-		if element == null: continue
-		
-		var current_frame := get_element_frame(n) as BehaviorGraphFrame
-		if current_frame != null:
-			detach_graph_element_from_frame(n)
-			current_frame.untrack(element)
-		
-		var old_frame_name : StringName = previous_frame_of[n]
-		if old_frame_name == &"": continue
-
-		var old_frame := get_node_or_null(NodePath(old_frame_name)) as BehaviorGraphFrame
-		if old_frame == null: continue
-		
-		attach_graph_element_to_frame(n, old_frame_name)
-		old_frame.track(element)
+		_detach_element_from_frame(n)
+		_attach_element_to_frame(n, previous_frame_of[n])
 	_sync_frame_attachments()
 
 ## Writes the live attachments of every frame back into its [BehaviorFrame], so they get saved with the graph.
@@ -1206,7 +1258,7 @@ func _sync_frame_attachments() -> void:
 		for element_name in get_attached_nodes_of_frame(frame.name):
 			attached.append(element_name)
 		frame.frame.attached_nodes = attached
-	_refresh_frame_buttons()
+	frame_attachments_changed.emit()
 
 func _unbind_blackboard_properties(node: BehaviorNode, keep_if_in: Array[StringName] = []) -> void:
 	for prop in node._blackboard_bindings.keys().duplicate():
@@ -1275,15 +1327,9 @@ func _attach_frame_selection(frame_node: BehaviorFrame, node_names: Array[String
 	if has_node(NodePath(frame_node.resource_name)): return
 	
 	for n in node_names:
-		var old_frame_name : StringName = previous_frame_of[n]
-		if old_frame_name == &"": continue
-		var old_frame := get_node_or_null(NodePath(old_frame_name)) as BehaviorGraphFrame
-		if old_frame == null: continue
-		var el := get_node_or_null(NodePath(n)) as GraphElement
-		if el == null: continue
-		
-		detach_graph_element_from_frame(n)
-		old_frame.untrack(el)
+		var old_frame : BehaviorGraphFrame = get_node_or_null(NodePath(previous_frame_of[n])) as BehaviorGraphFrame if previous_frame_of[n] != &"" else null
+		if old_frame != null:
+			_detach_element_from_frame(n, old_frame)
 	
 	current_graph.add_node(frame_node)
 	var frame := load_frame(frame_node)
@@ -1303,15 +1349,7 @@ func _detach_frame_selection(frame_name: StringName, frame_node: BehaviorFrame, 
 	fel.queue_free()
 
 	for n in node_names:
-		var old_frame_name : StringName = previous_frame_of[n]
-		if old_frame_name == &"": continue
-		var old_frame := get_node_or_null(NodePath(old_frame_name)) as BehaviorGraphFrame
-		if old_frame == null: continue
-		var el := get_node_or_null(NodePath(n)) as GraphElement
-		if el == null: continue
-
-		attach_graph_element_to_frame(n, old_frame_name)
-		old_frame.track(el)
+		_attach_element_to_frame(n, previous_frame_of[n])
 	
 	_sync_frame_attachments()
 
@@ -1319,11 +1357,7 @@ func _detach_frame_selection(frame_name: StringName, frame_node: BehaviorFrame, 
 ## nodes stay where they are and the frame keeps its other nodes.
 func detach_selected_nodes_from_frame() -> void:
 	if current_graph == null: return
-	
-	var names : Array[StringName] = []
-	for graph_node in _get_selected_nodes():
-		names.append(StringName(graph_node.name))
-	_detach_names_from_frame(names)
+	_detach_names_from_frame(_get_selected_node_names())
 
 ## Detaches a single node from its frame (used by the node's own "free from frame" button).
 func detach_node_from_frame(element_name: StringName) -> void:
@@ -1354,44 +1388,14 @@ func _detach_names_from_frame(names: Array[StringName]) -> void:
 func _do_detach_names(previous_frame_of: Dictionary) -> void:
 	for n in previous_frame_of:
 		var frame := get_node_or_null(NodePath(previous_frame_of[n])) as BehaviorGraphFrame
-		if frame == null: continue
-		var element := get_node_or_null(NodePath(n)) as GraphElement
-		if element == null: continue
-		if get_element_frame(n) != frame: continue
-		
-		detach_graph_element_from_frame(n)
-		frame.untrack(element)
+		if frame != null:
+			_detach_element_from_frame(n, frame)
 	_sync_frame_attachments()
 
 func _do_reattach_names(previous_frame_of: Dictionary) -> void:
 	for n in previous_frame_of:
-		var frame := get_node_or_null(NodePath(previous_frame_of[n])) as BehaviorGraphFrame
-		if frame == null: continue
-		var element := get_node_or_null(NodePath(n)) as GraphElement
-		if element == null: continue
-		
-		attach_graph_element_to_frame(n, previous_frame_of[n])
-		frame.track(element)
+		_attach_element_to_frame(n, previous_frame_of[n])
 	_sync_frame_attachments()
-
-## Shows the "free from frame" button on nodes inside a frame and updates Sequence Frame (#1, #2, ...) order badges.
-func _refresh_frame_buttons() -> void:
-	var seq_indices : Dictionary = {}
-	if current_graph != null:
-		for child in get_children():
-			var frame := child as BehaviorGraphFrame
-			if frame == null or frame.frame == null or not frame.frame.is_sequence:
-				continue
-			var order : Array[StringName] = frame.frame.compute_sequence_order(current_graph)
-			for i in order.size():
-				seq_indices[order[i]] = i + 1
-
-	for child in get_children():
-		var graph_node := child as BehaviorGraphNodeBase
-		if graph_node == null: continue
-		
-		graph_node.set_framed(get_element_frame(graph_node.name) != null)
-		graph_node.set_sequence_index(int(seq_indices.get(StringName(graph_node.name), 0)))
 
 #endregion
 
@@ -1406,7 +1410,6 @@ func _on_begin_node_move() -> void:
 	for child in get_children():
 		var element := child as GraphElement
 		if element == null or !element.selected: continue
-		
 		_move_start_positions[StringName(element.name)] = element.position_offset
 
 func _on_end_node_move() -> void:
@@ -1422,7 +1425,6 @@ func _on_end_node_move() -> void:
 		
 		end[n] = element.position_offset
 		if (end[n] as Vector2).is_equal_approx(start[n]): continue
-		
 		moved = true
 	if not moved: return
 
@@ -1440,7 +1442,6 @@ func _apply_positions(positions: Dictionary) -> void:
 		var element := get_node_or_null(NodePath(n)) as GraphElement
 		if element == null: continue
 		element.position_offset = positions[n]
-	_refresh_frame_buttons()
 
 #endregion
 
@@ -1448,121 +1449,13 @@ func _is_in_input_hotzone(in_node: Object, in_port: int, _mouse_position: Vector
 	var gn := in_node as BehaviorGraphNodeBase
 	if gn == null:
 		return false
-	var port_pos := gn.get_vertical_io_pos(in_port, true)
-	var radius := maxf(PORT_GRAB_RADIUS / zoom, gn.VERTICAL_PORT_RADIUS * 1.5)
-	return gn.get_local_mouse_position().distance_to(port_pos) <= radius
+	return BehaviorGraphLayout.is_in_port_hotzone(gn, in_port, true, false, zoom, _orientation)
 
 func _is_in_output_hotzone(in_node: Object, in_port: int, _mouse_position: Vector2) -> bool:
 	var gn := in_node as BehaviorGraphNodeBase
 	if gn == null:
 		return false
-	var port_pos := gn.get_vertical_io_pos(in_port, false)
-	var radius := maxf(PORT_GRAB_RADIUS / zoom, gn.VERTICAL_PORT_RADIUS * 1.5)
-	return gn.get_local_mouse_position().distance_to(port_pos) <= radius
+	return BehaviorGraphLayout.is_in_port_hotzone(gn, in_port, false, gn.is_multi_output_port(false), zoom, _orientation)
 
 func _get_connection_line(from_position: Vector2, to_position: Vector2) -> PackedVector2Array:
-	var start := _remap_port_position(from_position, false)
-	var end := _remap_port_position(to_position, true)
-	if _connections_style == ConnectionsStyle.SHARP:
-		return _build_orthogonal_line(start, end)
-	return _build_vertical_bezier(start, end)
-
-func _remap_port_position(raw_pos: Vector2, is_input: bool) -> Vector2:
-	for child in get_children():
-		var gn := child as BehaviorGraphNodeBase
-		if gn == null:
-			continue
-		var count := gn.get_input_port_count() if is_input else gn.get_output_port_count()
-		for p in count:
-			var std_local := gn.get_input_port_position(p) if is_input else gn.get_output_port_position(p)
-			var vert_local := gn.get_vertical_io_pos(p, is_input)
-			var delta_local := vert_local - std_local
-			# 1: GraphEdit viewport (with -scroll_offset, ex. while dragging)
-			if (gn.position + std_local * zoom).distance_squared_to(raw_pos) <= PORT_GRAB_RADIUS:
-				return raw_pos + delta_local * zoom
-			# 2: scaled canvas space (without -scroll_offset)
-			if ((gn.position_offset + std_local) * zoom).distance_squared_to(raw_pos) <= PORT_GRAB_RADIUS:
-				return raw_pos + delta_local * zoom
-			# 3: non-scaled canvas space
-			if (gn.position_offset + std_local).distance_squared_to(raw_pos) <= PORT_GRAB_RADIUS:
-				return raw_pos + delta_local
-	return raw_pos
-
-func _build_vertical_bezier(p0: Vector2, p3: Vector2, steps: int = 24) -> PackedVector2Array:
-	var dy := p3.y - p0.y
-	var tangent := maxf(absf(dy) * 0.5, 50.0 * zoom)
-	var p1 := p0 + Vector2(0.0, tangent)
-	var p2 := p3 + Vector2(0.0, -tangent)
-	var pts := PackedVector2Array()
-	pts.resize(steps + 1)
-	for i in range(steps + 1):
-		var t := float(i) / float(steps)
-		var u := 1.0 - t
-		pts[i] = (u * u * u) * p0 + (3.0 * u * u * t) * p1 + (3.0 * u * t * t) * p2 + (t * t * t) * p3
-	return pts
-
-func _build_orthogonal_line(p0: Vector2, p3: Vector2) -> PackedVector2Array:
-	var stub := 24.0 * zoom
-	var corner_radius := 8.0 * zoom
-
-	if p3.y > p0.y and absf(p3.x - p0.x) < 1.0:
-		return PackedVector2Array([p0, p3])
-
-	var waypoints := PackedVector2Array()
-	if p3.y > p0.y:
-		var mid_y := minf(p0.y + stub, (p0.y + p3.y) * 0.5)
-		waypoints = PackedVector2Array([
-			p0,
-			Vector2(p0.x, mid_y),
-			Vector2(p3.x, mid_y),
-			p3,
-		])
-	else:
-		var mid_x := (p0.x + p3.x) * 0.5
-		waypoints = PackedVector2Array([
-			p0,
-			Vector2(p0.x, p0.y + stub),
-			Vector2(mid_x, p0.y + stub),
-			Vector2(mid_x, p3.y - stub),
-			Vector2(p3.x, p3.y - stub),
-			p3,
-		])
-
-	if corner_radius <= 0.0:
-		return waypoints
-	return _round_polyline_corners(waypoints, corner_radius)
-
-func _round_polyline_corners(waypoints: PackedVector2Array, radius: float, steps: int = 5) -> PackedVector2Array:
-	if waypoints.size() < 3:
-		return waypoints
-
-	var pts := PackedVector2Array([waypoints[0]])
-	for i in range(1, waypoints.size() - 1):
-		var prev := waypoints[i - 1]
-		var curr := waypoints[i]
-		var next := waypoints[i + 1]
-
-		var v_in := curr - prev
-		var v_out := next - curr
-		var len_in := v_in.length()
-		var len_out := v_out.length()
-		if len_in < 0.001 or len_out < 0.001:
-			continue
-
-		var dir_in := v_in / len_in
-		var dir_out := v_out / len_out
-		if absf(dir_in.cross(dir_out)) < 0.001:
-			pts.append(curr)
-			continue
-
-		var d := minf(radius, minf(len_in, len_out) * 0.5)
-		var p_before := curr - dir_in * d
-		var p_after := curr + dir_out * d
-
-		for s in range(steps + 1):
-			var t := float(s) / float(steps)
-			var u := 1.0 - t
-			pts.append(u * u * p_before + 2.0 * u * t * curr + t * t * p_after)
-
-	pts.append(waypoints[waypoints.size() - 1])
-	return pts
+	return BehaviorGraphLayout.build_connection_line(self, from_position, to_position, _connections_style, _orientation)

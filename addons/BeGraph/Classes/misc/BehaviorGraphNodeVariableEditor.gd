@@ -52,19 +52,37 @@ var _edit_before_snapshot : Dictionary = {}
 ## The [BlackboardVariable] currently bound to this control, [code]null[/code] if the variable isn't bound to a blackboard entry.
 var linked_property : BlackboardVariable = null:
 	set(v):
-		if v:
-			linked_property=v
-			if linked_property.name_changed.is_connected(update_bb_name):
-				linked_property.name_changed.disconnect(update_bb_name)
-			linked_property.name_changed.connect(update_bb_name)
-			
-			if linked_property.value_changed.is_connected(update_bb_value):
-				linked_property.value_changed.disconnect(update_bb_value)
-			linked_property.value_changed.connect(update_bb_value)
-			
-			if node._graph_ref.get_ref().changed.is_connected(check_property):
-				node._graph_ref.get_ref().changed.disconnect(check_property)
-			node._graph_ref.get_ref().changed.connect(check_property)
+		if linked_property == v:
+			return
+		_set_linked_signals(linked_property, false)
+		linked_property = v
+		_set_linked_signals(linked_property, true)
+
+func _set_linked_signals(v: BlackboardVariable, connect_it: bool) -> void:
+	if v != null and is_instance_valid(v):
+		if connect_it:
+			if not v.name_changed.is_connected(update_bb_name):
+				v.name_changed.connect(update_bb_name)
+			if not v.value_changed.is_connected(update_bb_value):
+				v.value_changed.connect(update_bb_value)
+		else:
+			if v.name_changed.is_connected(update_bb_name):
+				v.name_changed.disconnect(update_bb_name)
+			if v.value_changed.is_connected(update_bb_value):
+				v.value_changed.disconnect(update_bb_value)
+	var graph : BehaviorGraph = node.get_graph() if node != null else null
+	if graph == null:
+		return
+	if connect_it and v != null:
+		if not graph.changed.is_connected(_on_graph_changed):
+			graph.changed.connect(_on_graph_changed)
+	elif not connect_it and graph.changed.is_connected(_on_graph_changed):
+		graph.changed.disconnect(_on_graph_changed)
+
+func _on_graph_changed() -> void:
+	var graph : BehaviorGraph = node.get_graph() if node != null else null
+	if graph != null:
+		check_property(graph.blackboard)
 			
 ## Whether blackboard reference or the plain value editor is displayed. Setting this toggles the visibility of those two pairs of controls accordingly, and clears [member linked_property] when switched back off.
 @onready var linked : bool = false:
@@ -104,12 +122,17 @@ func setup_variable_editor(n : BehaviorNode,property:Dictionary,bb:Array[Blackbo
 	if saved_key == &"":
 		return true
 
-	for v in bb:
-		if v.name!=saved_key:
-			continue
-		linked_property=v
-		bb_reference.text=saved_key
-		linked=true
+	var graph : BehaviorGraph = node.get_graph()
+	var found : BlackboardVariable = graph.get_blackboard_property(saved_key) if graph != null else null
+	if found == null:
+		for v in bb:
+			if v != null and v.name == saved_key:
+				found = v
+				break
+	if found != null:
+		linked_property = found
+		bb_reference.text = saved_key
+		linked = true
 	return true
 
 ## Rebuilds [member var_property_editor] from scratch using the [param property] info dictionary.[br]
@@ -244,26 +267,28 @@ func _commit_property_change(property: StringName) -> void:
 
 ## Callback for [signal BehaviorNode.blackboard_key_set]: if the changed property matches [member key], updates [member linked] to reflect whether a blackboard key is now bound ([param bb_key] non-empty) or not.
 func sync_blackboard_keys(k : StringName = &"",bb_key : StringName = &""):
-	if key != k: return
+	if key != k: 
+		return
 	if bb_key == &"":
 		linked = false
 		return
-	if not var_property_editor.visible: return
+	if not var_property_editor.visible: 
+		return
 
 	linked = true
 	bb_reference.text = String(bb_key)
 	var graph : BehaviorGraph = node.get_graph()
-	if graph == null: return
-	for v in graph.blackboard:
-		if v.name == bb_key:
-			linked_property = v
-			break
+	if graph != null:
+		linked_property = graph.get_blackboard_property(bb_key)
 
 ## Callback for [signal MenuButton.about_to_popup] on [member bb_link_button]. Repopulates [member popup] with every variable from the owning graph's blackboard whose type is compatible with [member type] (per [constant CONVERSION_DICT]), each with its type icon; shows a disabled placeholder item if none is compatible.
 func _populate_popup() -> void:
 	popup.clear()
+	var graph : BehaviorGraph = node.get_graph()
+	if graph == null:
+		return
 	var theme := EditorInterface.get_editor_theme()
-	for blackboard_property in node._graph_ref.get_ref().blackboard:
+	for blackboard_property in graph.blackboard:
 		var t: int = typeof(blackboard_property.value)
 		if not BG.is_type_compatible(t, type):
 			continue
@@ -281,9 +306,9 @@ func _on_popup_index_pressed(index : int) -> void:
 	var before_key : StringName = node.get_blackboard_key(key)
 
 	linked = true
-	for property in node._graph_ref.get_ref().blackboard:
-		if property.name == new_key:
-			linked_property=property
+	var graph : BehaviorGraph = node.get_graph()
+	if graph != null:
+		linked_property = graph.get_blackboard_property(new_key)
 	bb_reference.text = property_name
 	node.set_node_property_blackboard_key(key, new_key)
 
@@ -296,28 +321,25 @@ func _on_unlink_pressed() -> void:
 	node.set_node_property_blackboard_key(key)
 	_commit_blackboard_binding(before_key, &"")
 
-func _is_blackboard_variable(res: Variant) -> bool:
+func _extract_dragged_bb_var(data: Variant) -> Resource:
+	if data is not Dictionary or not data.has("resource"):
+		return null
+	var res = data["resource"]
 	if not (res is Resource):
-		return false
-	if res is BlackboardVariable:
-		return true
-	return "value" in res and "name" in res
+		return null
+	if res is BlackboardVariable or ("value" in res and "name" in res):
+		return res
+	return null
 
 ## Returns [code]true[/code] if [param data] represents a blackboard variable resource with a value type compatible with [member type].
 func _can_drop_data(_at_position, data):
-	if data is not Dictionary or not data.has("resource"):
-		return false
-	var res = data["resource"]
-	if not _is_blackboard_variable(res):
-		return false
-	return BG.is_type_compatible(typeof(res.value), type)
+	var res := _extract_dragged_bb_var(data)
+	return res != null and BG.is_type_compatible(typeof(res.value), type)
 
 ## Handles a successful drop of a blackboard variable resource: binds [member node]'s property to the dropped variable's name via [method BehaviorNode.set_node_property_blackboard_key] and updates [member linked_property]/[member bb_reference] accordingly.
 func _drop_data(_at_position, data):
-	if data is not Dictionary or not data.has("resource"):
-		return
-	var res = data["resource"]
-	if not _is_blackboard_variable(res):
+	var res := _extract_dragged_bb_var(data)
+	if res == null:
 		return
 	var k : StringName = res.name
 	var before_key : StringName = node.get_blackboard_key(key)
@@ -375,11 +397,8 @@ func _notification(what: int) -> void:
 		var vp = get_viewport()
 		if vp == null:
 			return
-		var drag_data = vp.gui_get_drag_data()
-		if not (drag_data is Dictionary) or not drag_data.has("resource"):
-			return
-		var res = drag_data["resource"]
-		if not _is_blackboard_variable(res):
+		var res := _extract_dragged_bb_var(vp.gui_get_drag_data())
+		if res == null:
 			return
 		
 		fallback_layer.mouse_filter = Control.MOUSE_FILTER_STOP

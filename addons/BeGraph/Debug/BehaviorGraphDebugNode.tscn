@@ -1,36 +1,35 @@
 [gd_scene format=3 uid="uid://dq1h6f4tvxr8w"]
 
 [ext_resource type="Script" uid="uid://bhj5y2gk835kc" path="res://addons/BeGraph/Debug/BehaviorGraphDebugNode.gd" id="1_script"]
-[ext_resource type="Texture2D" uid="uid://cyeufk6walgcc" path="res://addons/BeGraph/Icons/graph_slot_icon.svg" id="2_slot"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel"]
 resource_local_to_scene = true
-content_margin_left = 12.0
-content_margin_top = 8.0
-content_margin_right = 16.0
-content_margin_bottom = 8.0
+content_margin_left = 10.0
+content_margin_top = 10.0
+content_margin_right = 10.0
+content_margin_bottom = 10.0
 bg_color = Color(0.16078432, 0.16078432, 0.16078432, 1)
-corner_radius_top_left = 12
-corner_radius_top_right = 12
-corner_radius_bottom_right = 12
-corner_radius_bottom_left = 12
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel_sel"]
 resource_local_to_scene = true
-content_margin_left = 12.0
-content_margin_top = 8.0
-content_margin_right = 16.0
-content_margin_bottom = 8.0
+content_margin_left = 10.0
+content_margin_top = 10.0
+content_margin_right = 10.0
+content_margin_bottom = 10.0
 bg_color = Color(0.161, 0.161, 0.161, 1)
 border_width_left = 2
 border_width_top = 2
 border_width_right = 2
 border_width_bottom = 2
 border_color = Color(0.824, 0.784, 0.745, 1)
-corner_radius_top_left = 12
-corner_radius_top_right = 12
-corner_radius_bottom_right = 12
-corner_radius_bottom_left = 12
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
 
 [sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_titlebar"]
 resource_local_to_scene = true
@@ -42,7 +41,6 @@ resource_local_to_scene = true
 offset_right = 320.0
 offset_bottom = 90.0
 mouse_filter = 1
-theme_override_icons/port = ExtResource("2_slot")
 theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
 theme_override_styles/panel_selected = SubResource("StyleBoxFlat_panel_sel")
 theme_override_styles/titlebar = SubResource("StyleBoxEmpty_titlebar")

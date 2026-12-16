@@ -8,7 +8,6 @@ const BEHAVIOR_GRAPH_NODE_VARIABLE = preload("uid://bup4fdlymdgmo")
 
 @onready var h_flow_container: HFlowContainer = %HFlowContainer
 @onready var h_box_container: HBoxContainer = %HBoxContainer
-@onready var decorator_tree: BehaviorGraphDecoratorTree = %DecoratorTree
 
 var placeholder_regex := RegEx.new()
 
@@ -27,16 +26,12 @@ func _on_node_set() -> void:
 
 func set_conditions() -> void:
 	h_box_container.visible = node.conditions.size() > 0
-	# Conditions must land directly after row 1 (h_box_container) - pull decorator_tree out
-	# first so it doesn't shift their slot indices, then re-append it last.
-	remove_child(decorator_tree)
 	for condition in node.conditions:
 		var container := HFlowContainer.new()
 		container.mouse_filter = Control.MOUSE_FILTER_PASS
 		container.alignment = FlowContainer.ALIGNMENT_END
 		add_child(container)
 		_render_placeholders(condition.text, container, false)
-	add_child(decorator_tree)
 
 func _on_conditions_changed() -> void:
 	_clear_condition_rows()
@@ -48,7 +43,7 @@ func _on_conditions_changed() -> void:
 
 func _clear_condition_rows() -> void:
 	for child in get_children():
-		if !(child is Control and child != h_flow_container and child != h_box_container and child != decorator_tree): continue
+		if !(child is Control and child != h_flow_container and child != h_box_container): continue
 		
 		remove_child(child)
 		child.queue_free()
@@ -76,7 +71,8 @@ func _render_placeholders(text: String, container: Control, is_main_instruction:
 
 func _add_placeholder_value(key: String, raw_match: String, container: Control) -> void:
 	var variable: Variant = node.get(key)
-	if variable == null and not node.get_node_property_info(key, "usage") and PROPERTY_USAGE_NIL_IS_VARIANT:
+	var usage : int = int(node.get_node_property_info(key, "usage"))
+	if variable == null and not (usage & PROPERTY_USAGE_NIL_IS_VARIANT):
 		push_warning("Value for key \"%s\" is null or property does not exist in node" % key)
 		_add_label(raw_match, container, true)
 		return

@@ -35,6 +35,9 @@ const LINKED_ICON: Texture2D = preload("res://addons/BeGraph/Icons/link_icon.svg
 ## Titlebar badge showing the 1-based execution order when this node is inside a Sequence Frame.
 var sequence_badge_label: Label = null
 
+var _allows_multiple_outputs: bool = false
+var _has_conditions: bool = false
+
 func _ready() -> void:
 	sequence_badge_label = Label.new()
 	sequence_badge_label.visible = false
@@ -54,6 +57,20 @@ func _ready() -> void:
 		properties_tree.visible = pressed
 		reset_size.call_deferred()
 		)
+	resized.connect(_on_resized, CONNECT_DEFERRED)
+
+func _on_resized() -> void:
+	var parent_graph := get_parent() as GraphEdit
+	if parent_graph != null:
+		BehaviorGraphLayout.redraw_graph(parent_graph)
+
+func is_multi_output_port(left: bool) -> bool:
+	return not left and _allows_multiple_outputs and not _has_conditions
+
+func _draw_port(slot_index: int, pos: Vector2i, left: bool, color: Color) -> void:
+	var parent_graph := get_parent() as BehaviorGraphDebugGraph
+	var orientation : int = parent_graph.get_orientation() if parent_graph != null else BehaviorGraphLayout.get_orientation()
+	BehaviorGraphLayout.draw_port(self, slot_index, pos, left, color, is_multi_output_port(left), orientation)
 	
 ## Shows or hides the 1-based execution order badge (#1, #2, ...) when inside a Sequence Frame.
 func set_sequence_index(index: int) -> void:
@@ -83,6 +100,8 @@ func setup(info: Dictionary) -> void:
 
 	set_slot_enabled_left(0, info.get("input", false))
 	var conditions: Array = info.get("conditions", [])
+	_allows_multiple_outputs = bool(info.get("allows_multiple_outputs", false))
+	_has_conditions = not conditions.is_empty()
 	set_slot_enabled_right(0, info.get("output", false) and conditions.is_empty())
 
 	# Conditions must be added directly after row 1 (status_row) - pull properties_container

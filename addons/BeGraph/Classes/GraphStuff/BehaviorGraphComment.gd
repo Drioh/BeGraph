@@ -23,6 +23,7 @@ func _on_node_set() -> void:
 	_apply_color(bg_col,bd_col)
 	
 	var tb : HBoxContainer = get_titlebar_hbox()
+	tb.custom_maximum_size.y = -1
 
 	tb.get_child(0).queue_free()
 	
@@ -46,8 +47,6 @@ func _on_node_set() -> void:
 		_apply_color(c,c.lightened(0.35))
 	)
 	
-	tb.move_child(free_from_frame_button, -1)
-	tb.move_child(delete_button, -1)
 	comment.changed.connect(_sync_from_node, CONNECT_DEFERRED)
 	
 	if comment.node_size:

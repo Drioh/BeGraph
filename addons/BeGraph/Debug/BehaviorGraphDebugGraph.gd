@@ -12,6 +12,7 @@ const STATUS_COLORS : Dictionary = {
 	BehaviorNode.Status.SUCCESS: Color(0.376, 0.875, 0.439, 1.0),
 	BehaviorNode.Status.FAILURE: Color(1.0, 0.0, 0.235, 1.0),
 	BehaviorNode.Status.RUNNING: Color(1.0, 0.875, 0.439, 1.0),
+	BehaviorNode.Status.ERROR: Color(0.85, 0.25, 0.95, 1.0),
 }
 ## Fallback color used for a node category with no matching [ProjectSettings] entry.
 const DEFAULT_IDLE_COLOR : Color = Color(0.5, 0.5, 0.5)
@@ -38,11 +39,59 @@ var _node_state : Dictionary = {}
 ## Same-process mode only: node name (StringName) -> the live [BehaviorNode] to poll each frame. Empty in data-driven mode.
 var _live_nodes : Dictionary = {}
 
+## Cached connection line style from [constant BehaviorGraphLayout.GRAPH_CONNECTIONS_STYLE_SETTING].
+var _connections_style : int = BehaviorGraphLayout.ConnectionsStyle.SMOOTH
+## Cached graph layout orientation from [constant BehaviorGraphLayout.GRAPH_ORIENTATION_SETTING].
+var _orientation : int = BehaviorGraphLayout.Orientation.VERTICAL
+## Cached focus hotkey resolved from [constant BehaviorGraphLayout.FOCUS_GRAPH_KEY_SETTING].
+var _focus_key : Key = KEY_F
+
 func _ready() -> void:
 	# Structural editing signals (connection_request, disconnection_request, popup_request,
 	# delete_nodes_request...) are intentionally never connected: GraphEdit doesn't apply any
 	# of those changes on its own, so leaving them unconnected is what keeps this view read-only.
 	right_disconnects = false
+	_apply_graph_settings()
+	if not ProjectSettings.settings_changed.is_connected(_on_project_settings_changed):
+		ProjectSettings.settings_changed.connect(_on_project_settings_changed)
+
+func _exit_tree() -> void:
+	if ProjectSettings.settings_changed.is_connected(_on_project_settings_changed):
+		ProjectSettings.settings_changed.disconnect(_on_project_settings_changed)
+
+func get_orientation() -> int:
+	return _orientation
+
+func _apply_graph_settings() -> void:
+	BehaviorGraphLayout.apply_grid_style(self)
+	_connections_style = BehaviorGraphLayout.get_connections_style()
+	_orientation = BehaviorGraphLayout.get_orientation()
+	_focus_key = BG.resolve_keycode_setting(BehaviorGraphLayout.FOCUS_GRAPH_KEY_SETTING, "F", KEY_F)
+	BehaviorGraphLayout.redraw_graph(self)
+
+func _on_project_settings_changed() -> void:
+	_category_colors.clear()
+	for key : StringName in _debug_nodes:
+		var gn : BehaviorGraphDebugNode = _debug_nodes[key]
+		if is_instance_valid(gn):
+			_apply_category_color(gn, _node_category.get(key, ""))
+	_apply_graph_settings()
+
+func focus_selection() -> void:
+	BehaviorGraphLayout.focus_selection(self)
+
+func _input(event: InputEvent) -> void:
+	if _debug_nodes.is_empty():
+		return
+	var key_event := BehaviorGraphLayout.get_graph_key_event(self, event)
+	if key_event == null or key_event.ctrl_pressed or key_event.alt_pressed or key_event.shift_pressed:
+		return
+	if key_event.keycode == _focus_key:
+		focus_selection()
+		get_viewport().set_input_as_handled()
+
+func _get_connection_line(from_position: Vector2, to_position: Vector2) -> PackedVector2Array:
+	return BehaviorGraphLayout.build_connection_line(self, from_position, to_position, _connections_style, _orientation)
 
 ## Same-process mode: loads a live [param graph], polling its nodes' [member BehaviorNode.last_status]/[member BehaviorNode.last_tick_time]/behavior properties every frame. Pass [code]null[/code] to clear.
 func set_graph(graph: BehaviorGraph) -> void:
@@ -61,10 +110,8 @@ func set_graph(graph: BehaviorGraph) -> void:
 		_add_debug_frame_from_info(behavior_node.to_debug_info(graph))
 		_live_nodes[StringName(behavior_node.resource_name)] = behavior_node
 	
-	for c in graph.connections:
-		if !_debug_nodes.has(c["from_node"]) or !_debug_nodes.has(c["to_node"]): continue
-		
-		connect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
+	_connect_all(graph.connections)
+	BehaviorGraphLayout.redraw_graph.call_deferred(self)
 
 ## Data-driven mode: rebuilds the view from [param nodes_data] (an Array of the dictionaries described in [method _add_debug_node_from_info]) and [param connections_data] (an Array of [code]{"from_node","from_port","to_node","to_port"}[/code] dictionaries with String node names) - the shapes [BehaviorGraphDebugBridge] sends over [EngineDebugger]. Call with two empty arrays to clear.
 func build_from_data(nodes_data: Array, connections_data: Array, frames_data: Array = []) -> void:
@@ -73,12 +120,15 @@ func build_from_data(nodes_data: Array, connections_data: Array, frames_data: Ar
 		_add_debug_node_from_info(info)
 	for frame_info in frames_data:
 		_add_debug_frame_from_info(frame_info)
-	for c in connections_data:
-		var from_node : StringName = StringName(c["from_node"])
-		var to_node : StringName = StringName(c["to_node"])
-		if !_debug_nodes.has(from_node) or !_debug_nodes.has(to_node): continue
-		
-		connect_node(from_node, c["from_port"], to_node, c["to_port"])
+	_connect_all(connections_data)
+	BehaviorGraphLayout.redraw_graph.call_deferred(self)
+
+func _connect_all(connections_list: Array) -> void:
+	for c in connections_list:
+		var from_node := StringName(c["from_node"])
+		var to_node := StringName(c["to_node"])
+		if _debug_nodes.has(from_node) and _debug_nodes.has(to_node):
+			connect_node(from_node, c["from_port"], to_node, c["to_port"])
 
 ## Data-driven mode: applies a status delta - an Array of [code][node_name:String, status:int][/code] pairs, one entry per node that ticked since the previous update. Anything not listed just keeps fading from wherever it already was. Records "now" ([method Time.get_ticks_msec], read on whichever side calls this) as that node's new freshness reference.
 func apply_status_delta(deltas: Array) -> void:
@@ -186,7 +236,11 @@ func _apply_category_color(gn: GraphNode, category: String) -> void:
 
 	var colors : Dictionary = _category_colors[category]
 	gn.set_indexed("theme_override_styles/panel:bg_color", colors["bg"])
+	gn.set_indexed("theme_override_styles/panel_selected:bg_color", colors["bg"])
 	gn.set_indexed("theme_override_styles/titlebar:bg_color", colors["bg"])
+	gn.set_indexed("theme_override_styles/titlebar_selected:bg_color", colors["bg"])
+	gn.set_indexed("theme_override_styles/panel_selected:border_color", colors["border"])
+	gn.set_indexed("theme_override_styles/titlebar_selected:border_color", colors["border"])
 	
 	for slot in gn.get_child_count():
 		_set_slot_color(gn, slot, colors["border"])
@@ -212,8 +266,7 @@ func _update_status_visual(node_name: StringName) -> void:
 		gn.status_label.modulate.a = 0.4
 		return
 
-	var age : float = (Time.get_ticks_msec() - state["since"]) / 1000.0
-	var freshness : float = clamp(1.0 - age / FADE_DURATION, 0.0, 1.0)
+	var freshness : float = _compute_freshness(state["since"])
 	var status_color : Color = STATUS_COLORS.get(state["status"], idle_color)
 
 	_set_slot_color(gn, 0, idle_color.lerp(status_color, freshness))
@@ -238,6 +291,7 @@ func _status_text(status: int) -> String:
 		BehaviorNode.Status.SUCCESS: return "SUCCESS"
 		BehaviorNode.Status.FAILURE: return "FAILURE"
 		BehaviorNode.Status.RUNNING: return "RUNNING"
+		BehaviorNode.Status.ERROR: return "ERROR"
 		_: return "idle"
 
 func _set_slot_color(gn: GraphNode, slot: int, color: Color) -> void:
@@ -254,8 +308,11 @@ func _update_frame_status_visual(frame_name: StringName) -> void:
 		frame.update_status(frame.idle_tint, 0.0)
 		return
 
-	var age : float = (Time.get_ticks_msec() - state["since"]) / 1000.0
-	var freshness : float = clamp(1.0 - age / FADE_DURATION, 0.0, 1.0)
+	var freshness : float = _compute_freshness(state["since"])
 	var status_color : Color = STATUS_COLORS.get(state["status"], frame.idle_tint)
 	frame.update_status(status_color, freshness)
+
+func _compute_freshness(since_msec: int) -> float:
+	var age : float = (Time.get_ticks_msec() - since_msec) / 1000.0
+	return clampf(1.0 - age / FADE_DURATION, 0.0, 1.0)
 #endregion

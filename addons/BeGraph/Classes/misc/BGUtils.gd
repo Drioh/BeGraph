@@ -30,11 +30,39 @@ class Protocol:
 static func clean_key(key:String)->StringName:
 	return key.get_slice("/", 1) if key.begins_with(BG.OBP) else key
 
-static func dirty_key(key:String)->StringName:
-	return key if key.begins_with(BG.OBP) else BG.OBP+"/"+key
-
 static func is_type_compatible(source_type: int, target_type: int) -> bool:
-	return source_type == TYPE_NIL or target_type == TYPE_NIL or source_type in CONVERSION_DICT.get(target_type, [])
+	return source_type == target_type or source_type == TYPE_NIL or target_type == TYPE_NIL or source_type in CONVERSION_DICT.get(target_type, [])
+
+## Reads a key name from [ProjectSettings] at [param setting_path] and converts it to a [enum Key], falling back to [param fallback] with a warning if invalid.
+static func resolve_keycode_setting(setting_path: String, default_name: String, fallback: Key) -> Key:
+	var key_name : String = String(ProjectSettings.get_setting(setting_path, default_name)).strip_edges()
+	if key_name.is_empty():
+		return fallback
+	var code := OS.find_keycode_from_string(key_name)
+	if code == KEY_NONE:
+		push_warning("BeGraph: \"%s\" is not a valid key name for %s; using %s." % [key_name, setting_path, default_name])
+		return fallback
+	return code
+
+## Configures a two-column Name/Value blackboard [Tree] and optionally wires a show/hide [Button] to its container [Control].
+static func setup_blackboard_panel(tree: Tree, toggle: Button = null, panel: Control = null) -> void:
+	tree.columns = 2
+	tree.hide_root = true
+	tree.column_titles_visible = true
+	tree.set_column_title(0, "Name")
+	tree.set_column_title(1, "Value")
+	tree.set_column_expand(0, true)
+	tree.set_column_expand(1, true)
+	tree.set_column_expand_ratio(0, 1)
+	tree.set_column_expand_ratio(1, 3)
+	tree.set_column_custom_minimum_width(0, 28)
+	tree.create_item()
+	if toggle != null and panel != null:
+		toggle.toggled.connect(func(pressed: bool):
+			panel.visible = pressed
+			toggle.text = "Hide Blackboard" if pressed else "Show Blackboard"
+		)
+		panel.visible = toggle.button_pressed
 
 static func format_decorator_summary(decorator: Dictionary, prefix: String = "Decorator: ") -> String:
 	match String(decorator.get("type", "none")):
@@ -76,198 +104,36 @@ static func format_decorator_summary(decorator: Dictionary, prefix: String = "De
 		var other:
 			return "%s%s" % [prefix, other]
 
-## Maps each [enum Variant.Type] to the list of [enum Variant.Type] values that are considered compatible with it.
+## Maps each [enum Variant.Type] to the other [enum Variant.Type] values considered compatible with it (same-type and TYPE_NIL matches are handled directly in [method is_type_compatible]).
 const CONVERSION_DICT: Dictionary = {
-	TYPE_NIL: [
-		TYPE_NIL,
-	],
-
-	TYPE_BOOL: [
-		TYPE_BOOL,
-		TYPE_INT,
-		TYPE_FLOAT,
-	],
-
-	TYPE_INT: [
-		TYPE_INT,
-		TYPE_FLOAT,
-		TYPE_BOOL,
-		TYPE_STRING,
-	],
-
-	TYPE_FLOAT: [
-		TYPE_FLOAT,
-		TYPE_INT,
-		TYPE_BOOL,
-		TYPE_STRING,
-	],
-
-	TYPE_STRING: [
-		TYPE_STRING,
-		TYPE_STRING_NAME,
-		TYPE_NODE_PATH,
-	],
-
-	TYPE_VECTOR2: [
-		TYPE_VECTOR2,
-		TYPE_VECTOR2I,
-	],
-
-	TYPE_VECTOR2I: [
-		TYPE_VECTOR2I,
-		TYPE_VECTOR2,
-	],
-
-	TYPE_RECT2: [
-		TYPE_RECT2,
-		TYPE_RECT2I,
-	],
-
-	TYPE_RECT2I: [
-		TYPE_RECT2I,
-		TYPE_RECT2,
-	],
-
-	TYPE_VECTOR3: [
-		TYPE_VECTOR3,
-		TYPE_VECTOR3I,
-	],
-
-	TYPE_VECTOR3I: [
-		TYPE_VECTOR3I,
-		TYPE_VECTOR3,
-	],
-
-	TYPE_TRANSFORM2D: [
-		TYPE_TRANSFORM2D,
-	],
-
-	TYPE_VECTOR4: [
-		TYPE_VECTOR4,
-		TYPE_VECTOR4I,
-	],
-
-	TYPE_VECTOR4I: [
-		TYPE_VECTOR4I,
-		TYPE_VECTOR4,
-	],
-
-	TYPE_PLANE: [
-		TYPE_PLANE,
-		TYPE_VECTOR3,
-	],
-
-	TYPE_QUATERNION: [
-		TYPE_QUATERNION,
-		TYPE_BASIS,
-	],
-
-	TYPE_AABB: [
-		TYPE_AABB,
-	],
-
-	TYPE_BASIS: [
-		TYPE_BASIS,
-		TYPE_QUATERNION,
-	],
-
-	TYPE_TRANSFORM3D: [
-		TYPE_TRANSFORM3D,
-		TYPE_PROJECTION,
-	],
-
-	TYPE_PROJECTION: [
-		TYPE_PROJECTION,
-		TYPE_TRANSFORM3D,
-	],
-
-	TYPE_COLOR: [
-		TYPE_COLOR,
-		TYPE_STRING,
-	],
-
-	TYPE_STRING_NAME: [
-		TYPE_STRING_NAME,
-		TYPE_STRING,
-	],
-
-	TYPE_NODE_PATH: [
-		TYPE_NODE_PATH,
-		TYPE_STRING,
-	],
-
-	TYPE_RID: [
-		TYPE_RID,
-	],
-
-	TYPE_OBJECT: [
-		TYPE_OBJECT,
-		TYPE_NIL,
-	],
-
-	TYPE_CALLABLE: [
-		TYPE_CALLABLE,
-	],
-
-	TYPE_SIGNAL: [
-		TYPE_SIGNAL,
-	],
-
-	TYPE_DICTIONARY: [
-		TYPE_DICTIONARY,
-	],
-
-	TYPE_ARRAY: [
-		TYPE_ARRAY,
-	],
-
-	TYPE_PACKED_BYTE_ARRAY: [
-		TYPE_PACKED_BYTE_ARRAY,
-		TYPE_ARRAY,
-	],
-
-	TYPE_PACKED_INT32_ARRAY: [
-		TYPE_PACKED_INT32_ARRAY,
-		TYPE_ARRAY,
-	],
-
-	TYPE_PACKED_INT64_ARRAY: [
-		TYPE_PACKED_INT64_ARRAY,
-		TYPE_ARRAY,
-	],
-
-	TYPE_PACKED_FLOAT32_ARRAY: [
-		TYPE_PACKED_FLOAT32_ARRAY,
-		TYPE_ARRAY,
-	],
-
-	TYPE_PACKED_FLOAT64_ARRAY: [
-		TYPE_PACKED_FLOAT64_ARRAY,
-		TYPE_ARRAY,
-	],
-
-	TYPE_PACKED_STRING_ARRAY: [
-		TYPE_PACKED_STRING_ARRAY,
-		TYPE_ARRAY,
-	],
-
-	TYPE_PACKED_VECTOR2_ARRAY: [
-		TYPE_PACKED_VECTOR2_ARRAY,
-		TYPE_ARRAY,
-	],
-
-	TYPE_PACKED_VECTOR3_ARRAY: [
-		TYPE_PACKED_VECTOR3_ARRAY,
-		TYPE_ARRAY,
-	],
-
-	TYPE_PACKED_COLOR_ARRAY: [
-		TYPE_PACKED_COLOR_ARRAY,
-		TYPE_ARRAY,
-	],
-
-	TYPE_PACKED_VECTOR4_ARRAY: [
-		TYPE_PACKED_VECTOR4_ARRAY,
-		TYPE_ARRAY,
-	],
+	TYPE_BOOL: [TYPE_INT, TYPE_FLOAT],
+	TYPE_INT: [TYPE_FLOAT, TYPE_BOOL, TYPE_STRING],
+	TYPE_FLOAT: [TYPE_INT, TYPE_BOOL, TYPE_STRING],
+	TYPE_STRING: [TYPE_STRING_NAME, TYPE_NODE_PATH],
+	TYPE_VECTOR2: [TYPE_VECTOR2I],
+	TYPE_VECTOR2I: [TYPE_VECTOR2],
+	TYPE_RECT2: [TYPE_RECT2I],
+	TYPE_RECT2I: [TYPE_RECT2],
+	TYPE_VECTOR3: [TYPE_VECTOR3I],
+	TYPE_VECTOR3I: [TYPE_VECTOR3],
+	TYPE_VECTOR4: [TYPE_VECTOR4I],
+	TYPE_VECTOR4I: [TYPE_VECTOR4],
+	TYPE_PLANE: [TYPE_VECTOR3],
+	TYPE_QUATERNION: [TYPE_BASIS],
+	TYPE_BASIS: [TYPE_QUATERNION],
+	TYPE_TRANSFORM3D: [TYPE_PROJECTION],
+	TYPE_PROJECTION: [TYPE_TRANSFORM3D],
+	TYPE_COLOR: [TYPE_STRING],
+	TYPE_STRING_NAME: [TYPE_STRING],
+	TYPE_NODE_PATH: [TYPE_STRING],
+	TYPE_PACKED_BYTE_ARRAY: [TYPE_ARRAY],
+	TYPE_PACKED_INT32_ARRAY: [TYPE_ARRAY],
+	TYPE_PACKED_INT64_ARRAY: [TYPE_ARRAY],
+	TYPE_PACKED_FLOAT32_ARRAY: [TYPE_ARRAY],
+	TYPE_PACKED_FLOAT64_ARRAY: [TYPE_ARRAY],
+	TYPE_PACKED_STRING_ARRAY: [TYPE_ARRAY],
+	TYPE_PACKED_VECTOR2_ARRAY: [TYPE_ARRAY],
+	TYPE_PACKED_VECTOR3_ARRAY: [TYPE_ARRAY],
+	TYPE_PACKED_COLOR_ARRAY: [TYPE_ARRAY],
+	TYPE_PACKED_VECTOR4_ARRAY: [TYPE_ARRAY],
 }

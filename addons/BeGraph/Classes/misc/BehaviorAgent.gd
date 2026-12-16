@@ -59,7 +59,8 @@ func _update_process_flags() -> void:
 
 ## Exposes the dynamic [code]starting_point[/code] enum property (its options are the labels of every access point found in [member behavior_graph]), used from the inspector to pick which entry point this agent starts ticking from.
 func _get_property_list() -> Array[Dictionary]:
-	if behavior_graph == null: return []
+	if behavior_graph == null: 
+		return []
 	
 	var ret: Array[Dictionary] = []
 	var nodes := behavior_graph.get_nodes_by_category("access_point_node")
@@ -81,8 +82,10 @@ func _get_property_list() -> Array[Dictionary]:
 	return ret
 
 func _get(property: StringName) -> Variant:
-	if property == "starting_point": return _starting_point_idx
-	if not property.begins_with(BG.OBP): return null
+	if property == "starting_point": 
+		return _starting_point_idx
+	if not property.begins_with(BG.OBP): 
+		return null
 
 	return bb_props[property]
 
@@ -93,7 +96,8 @@ func _set(property: StringName, value: Variant) -> bool:
 			_select_starting_node(_starting_point_idx)
 		return true
 	
-	if not property.begins_with(BG.OBP): return false
+	if not property.begins_with(BG.OBP): 
+		return false
 	
 	bb_props[property] = value
 	return true
@@ -155,18 +159,22 @@ func _should_tick() -> bool:
 
 ## Ticks [member starting_node] every idle frame when [member graph_process_mode] is [constant ProcessThread.IDLE] (outside the editor).
 func _process(_delta: float) -> void:
-	if not Engine.is_editor_hint(): _execute_tick(_delta)
+	if not Engine.is_editor_hint(): 
+		_execute_tick(_delta)
 
 ## Ticks [member starting_node] every physics frame when [member graph_process_mode] is [constant ProcessThread.PHYSICS] (outside the editor), forwarding the engine's own physics delta directly (bypassing [method _resolve_delta], which only applies to manual ticking).
 func _physics_process(_delta: float) -> void:
-	if not Engine.is_editor_hint(): _execute_tick(_delta)
+	if not Engine.is_editor_hint(): 
+		_execute_tick(_delta)
 
 ## Manually ticks [member starting_node], provided [member enabled] is [code]true[/code]. Intended to be called by user code when [member graph_process_mode] is [constant ProcessThread.MANUAL].[br]
 ## [param delta] defaults to [code]-1[/code]: in that case [method _resolve_delta] falls back to the pre-existing [method Time.get_ticks_msec]-based system so time-based nodes keep working unattended. Pass an explicit delta (in seconds) to drive ticking with a known, fixed step instead.
-func tick(_delta:float=-1.0) -> void: _execute_tick(_resolve_delta(_delta))
+func tick(_delta:float=-1.0) -> void: 
+	_execute_tick(_resolve_delta(_delta))
 
 func _execute_tick(delta: float) -> void:
-	if not enabled or starting_node == null or not _should_tick(): return
+	if not enabled or starting_node == null or not _should_tick(): 
+		return
 	
 	starting_node.do_tick(delta)
 
@@ -179,10 +187,6 @@ func _select_starting_node(index: int) -> void:
 	if index < 0 or index >= names.size(): return
 
 	starting_node = _behavior_graph.get_node(names[index])
-
-##Returns [code]true[/code] if given [code]property[/code] is contained withing the [code]Blackboard[/code] associated with this [code]BehaviorAgent[/code]
-func is_bb_property(property:StringName)->bool:
-	return property.begins_with(BG.OBP)
 
 func get_overridable_property_list()->Array[Dictionary]:
 	var base_usage := PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_SCRIPT_VARIABLE | PROPERTY_USAGE_NIL_IS_VARIANT

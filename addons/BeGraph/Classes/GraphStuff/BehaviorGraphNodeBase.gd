@@ -4,22 +4,16 @@
 class_name BehaviorGraphNodeBase
 extends GraphNode
 
-const VERTICAL_PORT_RADIUS := 7.0
-const MULTI_PORT_WIDTH := 42.0
-## The owning [BehaviorGraphEdit].o.
+const BREAKPOINT_COLOR := Color(1.0, 0.25, 0.25, 1.0)
+const MUTE_ALPHA := 0.45
+
+## The owning [BehaviorGraphEdit].
 @export var graph_edit: BehaviorGraphEdit
-## Titlebar button that removes this node from its frame. Visible only while the node is inside one (see [method set_framed]).
-var free_from_frame_button: Button
-## Titlebar badge showing the 1-based execution order when this node is inside a Sequence Frame.
-var sequence_badge_label: Label
-## Titlebar button that deletes this node.
-var delete_button: Button
-var breakpoint_button: Button
-var mute_button: Button
 
 ## The [BehaviorNode] represented by this visual node.
 var node: BehaviorNode
-## Assigns [param n], configures slot/title/position and the edit/delete buttons in the titlebar, then calls [method _on_node_set] so subclasses can build their own specific body/behavior.
+
+## Assigns [param n], configures slot/title/position and debug visuals, then calls [method _on_node_set] so subclasses can build their own specific body/behavior.
 func set_node(n: BehaviorNode) -> void:
 	node = n
 	set_slot_enabled_right(0, node.output)
@@ -29,10 +23,13 @@ func set_node(n: BehaviorNode) -> void:
 	node.resource_name = title
 	position_offset_changed.connect(func(): node.position_in_graph = position_offset)
 
-	get_titlebar_hbox().custom_maximum_size.y=0
+	get_titlebar_hbox().custom_maximum_size.y = 0
 
-	
+	if not node.changed.is_connected(refresh_debug_visual):
+		node.changed.connect(refresh_debug_visual)
+
 	_on_node_set()
+	refresh_debug_visual()
 
 ## Override to build this node's body / wire up its specific controls, once [member node] is available.
 func _on_node_set() -> void:
@@ -53,21 +50,24 @@ func set_node_color(category: String) -> void:
 		set("slot/%s/left_color" % slot, selection_color)
 		set("slot/%s/right_color" % slot, selection_color)
 
-## Shows or hides the "free from frame" button. Called by [BehaviorGraphEdit] whenever frame attachments change.
-func set_framed(framed: bool) -> void:
-	if free_from_frame_button:
-		free_from_frame_button.visible = framed
-
-## Shows or hides the 1-based execution order badge (#1, #2, ...) when inside a Sequence Frame.
-func set_sequence_index(index: int) -> void:
-	if sequence_badge_label == null:
+## Refreshes lightweight Mute (reduced opacity) and Breakpoint (red border + top-right dot) indicators on this visual node.
+func refresh_debug_visual() -> void:
+	if node == null:
 		return
-	if index > 0:
-		sequence_badge_label.text = " #%d " % index
-		sequence_badge_label.tooltip_text = "Sequence Frame execution step #%d" % index
-		sequence_badge_label.visible = true
-	else:
-		sequence_badge_label.visible = false
+	modulate.a = MUTE_ALPHA if node.mute_enabled else 1.0
+	if node.breakpointable:
+		var panel_style := get_theme_stylebox("panel") as StyleBoxFlat
+		if panel_style != null:
+			panel_style.set_border_width_all(2 if node.breakpoint_enabled else 0)
+			if node.breakpoint_enabled:
+				panel_style.border_color = BREAKPOINT_COLOR
+	queue_redraw()
+
+func _draw() -> void:
+	if node != null and node.breakpoint_enabled:
+		var dot_pos := Vector2(size.x - 10.0, 10.0)
+		draw_circle(dot_pos, 5.5, BREAKPOINT_COLOR)
+		draw_arc(dot_pos, 5.5, 0.0, TAU, 16, Color(0.1, 0.1, 0.1, 0.9), 1.5, true)
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
@@ -75,50 +75,9 @@ func _gui_input(event: InputEvent) -> void:
 		if graph_edit:
 			graph_edit.show_node_context_menu(self)
 
-func get_vertical_io_pos(port_idx:int, input: bool) -> Vector2:
-	var c: int = get_input_port_count() if input else get_output_port_count()
-	var count : int = maxi(1,c)
-	
-	var x : float = size.x * float(port_idx + 1) / float(count + 1)
-	var y : float = 0.0 if input else size.y
-	
-	return Vector2(x, y)
+func is_multi_output_port(left: bool) -> bool:
+	return not left and node != null and node.allows_multiple_outputs and node.conditions.is_empty()
 
-func _draw_port(slot_index: int, _pos: Vector2i, left: bool, color: Color) -> void:
-	var port_idx := _slot_to_port_index(slot_index, left)
-	if port_idx == -1:
-		return
-	var local_pos := get_vertical_io_pos(port_idx, left)
-	var cond : bool = not left and node != null and node.allows_multiple_outputs and node.conditions.is_empty()
-
-	if cond:
-		_draw_pill_port(local_pos, VERTICAL_PORT_RADIUS, color)
-	else:
-		draw_circle(local_pos, VERTICAL_PORT_RADIUS, color)
-
-func _draw_pill_port(center: Vector2, r:float, color: Color) -> void:
-	var half_span : float = maxf(0.0, MULTI_PORT_WIDTH * 0.35 - r)
-	var left_center :Vector2= center + Vector2(-half_span, 0.0)
-	var right_center :Vector2= center + Vector2(half_span, 0.0)
-	var segments : int = 10
-
-	var pts := PackedVector2Array()
-	
-	for i in range(segments + 1):
-		var a := lerpf(-PI * 0.5, PI * 0.5, float(i) / segments)
-		pts.append(right_center + Vector2(cos(a), sin(a)) * r)
-	for i in range(segments + 1):
-		var a := lerpf(PI * 0.5, PI * 1.5, float(i) / segments)
-		pts.append(left_center + Vector2(cos(a), sin(a)) * r)
-
-	draw_colored_polygon(pts, color)
-
-func _slot_to_port_index(slot_index: int, left: bool) -> int:
-	var idx : int = 0
-	for s in get_child_count():
-		var enabled : bool = is_slot_enabled_left(s) if left else is_slot_enabled_right(s)
-		if enabled:
-			if s == slot_index:
-				return idx
-			idx += 1
-	return -1
+func _draw_port(slot_index: int, pos: Vector2i, left: bool, color: Color) -> void:
+	var orientation : int = graph_edit.get_orientation() if graph_edit != null else BehaviorGraphLayout.get_orientation()
+	BehaviorGraphLayout.draw_port(self, slot_index, pos, left, color, is_multi_output_port(left), orientation)
