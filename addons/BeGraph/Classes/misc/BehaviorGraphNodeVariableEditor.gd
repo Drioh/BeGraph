@@ -35,6 +35,7 @@ var var_property_editor: EditorProperty
 @onready var node : BehaviorNode
 
 var _editor_signature: Array = []
+var _property_info: Dictionary = {}
 
 ## The owning BehaviorGraphEdit, used to record undo/redo actions for property edits and
 ## blackboard (un)links. Set by whoever instantiates this control - BehaviorGraphNode (via its own
@@ -79,6 +80,24 @@ func _set_linked_signals(v: BlackboardVariable, connect_it: bool) -> void:
 	elif not connect_it and graph.changed.is_connected(_on_graph_changed):
 		graph.changed.disconnect(_on_graph_changed)
 
+func _exit_tree() -> void:
+	_set_linked_signals(linked_property, false)
+	if node != null and is_instance_valid(node):
+		if node.changed.is_connected(_on_node_changed):
+			node.changed.disconnect(_on_node_changed)
+		if node.blackboard_key_set.is_connected(sync_blackboard_keys):
+			node.blackboard_key_set.disconnect(sync_blackboard_keys)
+		if node.conditions_changed.is_connected(_on_conditions_changed):
+			node.conditions_changed.disconnect(_on_conditions_changed)
+
+func _on_node_changed() -> void:
+	if is_instance_valid(var_property_editor):
+		var_property_editor.update_property()
+
+func _on_conditions_changed() -> void:
+	if is_instance_valid(self) and node != null and is_instance_valid(node):
+		refresh_editor(_property_info)
+
 func _on_graph_changed() -> void:
 	var graph : BehaviorGraph = node.get_graph() if node != null else null
 	if graph != null:
@@ -104,13 +123,17 @@ func setup_variable_editor(n : BehaviorNode,property:Dictionary,bb:Array[Blackbo
 		if not (fallback_layer is BehaviorGraphNodeVariableDropLayer):
 			fallback_layer.set_script(preload("res://addons/BeGraph/Classes/misc/BehaviorGraphNodeVariableDropLayer.gd"))
 		fallback_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_property_info = property
 	refresh_editor(property)
 
 	size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 	
-	node.changed.connect(func():var_property_editor.update_property(),CONNECT_DEFERRED)
-	node.blackboard_key_set.connect(sync_blackboard_keys)
-	node.conditions_changed.connect(refresh_editor.bind(property),CONNECT_DEFERRED)
+	if not node.changed.is_connected(_on_node_changed):
+		node.changed.connect(_on_node_changed, CONNECT_DEFERRED)
+	if not node.blackboard_key_set.is_connected(sync_blackboard_keys):
+		node.blackboard_key_set.connect(sync_blackboard_keys)
+	if not node.conditions_changed.is_connected(_on_conditions_changed):
+		node.conditions_changed.connect(_on_conditions_changed, CONNECT_DEFERRED)
 	
 	bb_link_button.about_to_popup.connect(_populate_popup,CONNECT_DEFERRED)
 	bb_unlink_button.pressed.connect(_on_unlink_pressed)

@@ -80,11 +80,11 @@ func set_breakpointable()->bool:return true
 @export_custom(PROPERTY_HINT_NONE, "", INTERNAL_USAGE) var is_starting_node : bool :
 	get(): return node_category == "access_point_node"
 
-## Weak reference to the [BehaviorGraph] this node belongs to. Used to resolve blackboard bindings and to notify the graph of connection changes.
-@export_custom(PROPERTY_HINT_NONE, "", INTERNAL_USAGE) var _graph_ref : WeakRef
+## Weak reference to the [BehaviorGraph] this node belongs to (runtime only, never serialized).
+var _graph_ref : WeakRef = null
 
-## Weak references to this node's successor(s), used when [member output] is [code]true[/code].
-@export_custom(PROPERTY_HINT_NONE, "", INTERNAL_USAGE) var _next_ref : Array[StringName]
+## Runtime list of successor node names, rebuilt from [member BehaviorGraph.connections].
+var _next_ref : Array[StringName] = []
 
 @export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_READ_ONLY)
 var _blackboard_bindings: Dictionary[StringName, StringName] = {}

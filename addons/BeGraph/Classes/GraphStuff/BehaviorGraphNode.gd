@@ -70,9 +70,13 @@ func _render_placeholders(text: String, container: Control, is_main_instruction:
 		set_slot_enabled_right(get_child_count() - 1, true)
 
 func _add_placeholder_value(key: String, raw_match: String, container: Control) -> void:
-	var variable: Variant = node.get(key)
-	var usage : int = int(node.get_node_property_info(key, "usage"))
-	if variable == null and not (usage & PROPERTY_USAGE_NIL_IS_VARIANT):
+	var prop_info : Variant = node.get_node_property_info(key)
+	var variable : Variant = node.get(key)
+	var allows_null : bool = prop_info is Dictionary and (
+		int(prop_info["type"]) == TYPE_OBJECT
+		or (int(prop_info["usage"]) & PROPERTY_USAGE_NIL_IS_VARIANT) != 0
+	)
+	if prop_info == null or (variable == null and not allows_null):
 		push_warning("Value for key \"%s\" is null or property does not exist in node" % key)
 		_add_label(raw_match, container, true)
 		return

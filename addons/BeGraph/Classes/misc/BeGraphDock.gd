@@ -72,5 +72,7 @@ func refresh_label() -> void:
 
 ## Forwards the selected node (and the loaded graph's blackboard) to the info panel.
 func _on_selected_node_changed(node: BehaviorNode) -> void:
-	var blackboard : Array[BlackboardVariable] = loaded_graph.blackboard if loaded_graph else []
+	var blackboard : Array[BlackboardVariable] = []
+	if loaded_graph != null:
+		blackboard = loaded_graph.blackboard
 	info_panel.show_node(node, blackboard)

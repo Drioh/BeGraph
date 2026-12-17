@@ -91,10 +91,11 @@ func _release_runtime_graph() -> void:
 
 func _find_entry(graph : BehaviorGraph, wanted : String) -> BehaviorNode:
 	for n in graph.get_nodes_by_category("access_point_node"):
-		var access_point_node : AccessPointNode = n as AccessPointNode
-		if access_point_node == null: continue
-		if wanted == "" or access_point_node.label == wanted or String(access_point_node.resource_name) == wanted:
-			return access_point_node
+		if n == null or not n.is_starting_node: continue
+		var raw_label : Variant = n.get(&"label")
+		var entry_label : String = String(raw_label) if raw_label != null else ""
+		if wanted == "" or entry_label == wanted or String(n.resource_name) == wanted:
+			return n
 	return null
 
 func _share_blackboard(parent : BehaviorGraph, sub : BehaviorGraph) -> void:

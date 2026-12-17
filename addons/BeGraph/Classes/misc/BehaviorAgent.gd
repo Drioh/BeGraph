@@ -125,8 +125,10 @@ func _ready() -> void:
 		var v = get(p)
 		if v == null: continue
 
-		if v is NodePath and !v.is_absolute() and !v==^"":
-			v=get_node(v).get_path()
+		if v is NodePath and not v.is_absolute() and v != ^"":
+			var target_node := get_node_or_null(v)
+			if target_node != null:
+				v = target_node.get_path()
 		set_blackboard_property(p, v)
 	
 ## Resolves the delta (in seconds) to forward to [member starting_node] for one [method tick] call, used only by manual ticking ([constant ProcessThread.MANUAL]).[br]

@@ -364,9 +364,10 @@ func _do_remove_node(node_name: StringName, behavior_node: BehaviorNode) -> void
 ## Disconnects any outgoing connection from [param graph_node] whose port no longer exists after its condition count changed.
 func prune_invalid_connections_from(graph_node: BehaviorGraphNodeBase) -> void:
 	var n := graph_node.node.conditions.size()
-	var max_valid_port : int = 1 + n if n > 0 else 0
+	var max_valid_port : int = (n - 1) if n > 0 else 0
 	for c in get_connection_list_from_node(graph_node.name):
-		if c["from_port"] <= max_valid_port: continue
+		var port : int = int(c["from_port"])
+		if port >= 0 and port <= max_valid_port: continue
 		
 		disconnect_nodes(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
 
@@ -810,6 +811,8 @@ func _build_node_popup(path: String, is_root: bool = false) -> PopupMenu:
 		
 		var full_path := path.path_join(file_name)
 		var script_metadata : Dictionary = _script_metadata(full_path)
+		if script_metadata.is_empty():
+			continue
 		if require_input and not bool(script_metadata.get("has_input", true)):
 			continue
 
@@ -845,7 +848,10 @@ func _script_metadata(path: String) -> Dictionary:
 
 	var scr := load(path) as GDScript
 	if scr == null:
-		return {"label": path.get_file().get_basename(), "icon": null, "has_input": true}
+		return {"label": path.get_file().get_basename(), "icon": null, "info": "No info has been provided for this node", "has_input": true}
+	if scr.is_abstract() or not scr.can_instantiate():
+		_script_metadata_cache[path] = {}
+		return {}
 	
 	var consts : Dictionary = scr.get_script_constant_map()
 	var has_input : bool = true
@@ -973,12 +979,17 @@ func _do_select_nodes(names: Array[StringName]) -> void:
 		
 		el.selected = true
 
-## Recursively searches [param node]'s [Control] descendants for the one whose global rect contains [param global_pos], returning the first (deepest) match found, or [code]null[/code] if none does.
-func _generate_unique_node_name(prefix : String = "_GraphNode_") -> StringName:
-	var candidate := StringName("%s%d" % [prefix, randi_range(10000, 99999)])
-	while current_graph.nodes.has(candidate) or has_node(NodePath(candidate)):
-		candidate = StringName("%s%d" % [prefix, randi_range(10000, 99999)])
-	return candidate
+## Returns a unique, monotonic node name scoped to [member current_graph].
+func _generate_unique_node_name(prefix : String = "n_") -> StringName:
+	if current_graph != null:
+		var candidate : StringName = current_graph.allocate_node_id(prefix)
+		while has_node(NodePath(candidate)):
+			candidate = current_graph.allocate_node_id(prefix)
+		return candidate
+	var fallback := StringName("%s%d" % [prefix, randi_range(10000, 99999)])
+	while has_node(NodePath(fallback)):
+		fallback = StringName("%s%d" % [prefix, randi_range(10000, 99999)])
+	return fallback
 
 ## Deep-copies [param source] and strips everything tied to the graph it belonged to (successors), so the copy can be wired up from scratch.
 func _clone_behavior_node(source : BehaviorNode) -> BehaviorNode:

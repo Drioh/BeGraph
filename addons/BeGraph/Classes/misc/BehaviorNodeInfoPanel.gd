@@ -241,6 +241,7 @@ func _add_property_row(node: BehaviorNode, property: Dictionary) -> void:
 		var fallback := Label.new()
 		fallback.text = "{%s}" % property["name"]
 		row.add_child(fallback)
+		return
 	editor.var_property_editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 ## Removes every child from [param container].

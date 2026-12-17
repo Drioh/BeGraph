@@ -32,7 +32,9 @@ text = "No node selected."
 
 [node name="ScrollContainer" type="ScrollContainer" parent="." unique_id=471582789]
 unique_name_in_owner = true
+visible = false
 layout_mode = 2
+horizontal_scroll_mode = 0
 
 [node name="Content" type="VBoxContainer" parent="ScrollContainer" unique_id=1167291481]
 unique_name_in_owner = true

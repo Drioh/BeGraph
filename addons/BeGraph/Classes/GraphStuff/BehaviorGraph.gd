@@ -26,8 +26,10 @@ var nodes : Dictionary[StringName,BehaviorNode]:
 @export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_READ_ONLY) 
 var connections : Array[Dictionary]
 
-##The agent running this graph
-@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_READ_ONLY) 
+## Monotonic counter used to allocate stable, unique node IDs (e.g. "n_1", "n_2").
+@export_storage var next_node_id : int = 1
+
+##The agent running this graph (runtime only, never serialized).
 var _agent_ref : WeakRef = weakref(null)
 
 ## O(1) lookup cache mapping variable name -> BlackboardVariable instance.
@@ -40,8 +42,19 @@ func _init() -> void:
 	if not nodes.is_empty(): return
 	
 	var first_node = AccessPointNode.new()
-	first_node.resource_name = StringName("_GraphNode_%d" % randi_range(10000, 99999))
+	first_node.resource_name = allocate_node_id()
 	add_node(first_node)
+
+## Returns the next unused monotonic node ID with [param prefix] and advances [member next_node_id].
+func allocate_node_id(prefix : String = "n_") -> StringName:
+	if next_node_id < 1:
+		next_node_id = 1
+	var candidate := StringName("%s%d" % [prefix, next_node_id])
+	next_node_id += 1
+	while nodes.has(candidate):
+		candidate = StringName("%s%d" % [prefix, next_node_id])
+		next_node_id += 1
+	return candidate
 
 
 #region Node methods
@@ -92,15 +105,13 @@ func get_node(name:StringName)->BehaviorNode:
 		push_error("BehaviorGraph: Node '%s' not found" % name)
 	return n
 
-## Returns every [BehaviorNode] in [member nodes] whose [member BehaviorNode.node_category] matches [param category]. Logs an error (and returns an empty array) if no node matches.
+## Returns every [BehaviorNode] in [member nodes] whose [member BehaviorNode.node_category] matches [param category], or an empty array if none matches.
 func get_nodes_by_category(category : String) -> Array[BehaviorNode]:
 	var ret : Array[BehaviorNode] = []
 	for node in nodes.values():
 		if node == null or node.node_category != category: continue
 		
 		ret.append(node)
-	if ret.is_empty():
-		push_error("BehaviorGraph: Nodes not found for category '%s'"%category)
 	return ret
 
 ## Returns every [BehaviorNode]'s name in [member nodes] whose [member BehaviorNode.node_category] matches [param category]. Logs an error (and returns an empty array) if no node matches.
