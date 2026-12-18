@@ -40,8 +40,10 @@ var graph_edit : BehaviorGraphEdit = null
 
 ## Blackboard of the currently loaded graph, forwarded to every property editor.
 var _blackboard: Array[BlackboardVariable] = []
-## The [BehaviorNode] currently displayed, kept only to manage the [signal BehaviorNode.conditions_changed] connection.
+## The [BehaviorNode] currently displayed, kept only to manage its signal connections.
 var _current_node: BehaviorNode = null
+var _parent_graph: BehaviorGraph = null
+var _property_signature: Array = []
 
 func _ready() -> void:
 	if inspect_code_button and not inspect_code_button.pressed.is_connected(_on_inspect_code_pressed):
@@ -49,7 +51,16 @@ func _ready() -> void:
 	breakpoint_button.toggled.connect(_on_debug_flag_toggled.bind(&"breakpoint"))
 	mute_button.toggled.connect(_on_debug_flag_toggled.bind(&"mute"))
 	free_from_frame_button.pressed.connect(_on_free_from_frame_pressed)
+	if Engine.is_editor_hint():
+		EditorInterface.get_inspector().property_edited.connect(_on_inspector_property_edited)
 	clear()
+
+func _exit_tree() -> void:
+	_disconnect_current_node()
+	if Engine.is_editor_hint():
+		var inspector := EditorInterface.get_inspector()
+		if inspector.property_edited.is_connected(_on_inspector_property_edited):
+			inspector.property_edited.disconnect(_on_inspector_property_edited)
 
 func _on_inspect_code_pressed() -> void:
 	if _current_node == null or not Engine.is_editor_hint():
@@ -70,10 +81,13 @@ func show_node(node: BehaviorNode, blackboard: Array[BlackboardVariable]) -> voi
 		return
 
 	_current_node = node
-	if not node.conditions_changed.is_connected(_refresh_conditions):
-		node.conditions_changed.connect(_refresh_conditions)
+	if not node.conditions_changed.is_connected(_on_node_structure_changed):
+		node.conditions_changed.connect(_on_node_structure_changed, CONNECT_DEFERRED)
 	if not node.changed.is_connected(_refresh_action_buttons):
 		node.changed.connect(_refresh_action_buttons)
+	_parent_graph = node.get_graph()
+	if _parent_graph != null and not _parent_graph.changed.is_connected(_on_parent_graph_changed):
+		_parent_graph.changed.connect(_on_parent_graph_changed, CONNECT_DEFERRED)
 
 	empty_label.hide()
 	scroll.show()
@@ -106,13 +120,8 @@ func show_node(node: BehaviorNode, blackboard: Array[BlackboardVariable]) -> voi
 	if has_display_info:
 		info_label.text = const_map["DISPLAY_INFO"]
 
-	_clear_container(properties_container)
-	var has_properties : bool = node.has_behavior_properties()
-	properties_caption_container.visible = has_properties
-	properties_container.visible = has_properties
-	for p in node.get_behavior_property_list():
-		_add_property_row(node,p)
-
+	node._behavior_properties_cached = false
+	_refresh_properties(true)
 	_refresh_conditions()
 
 ## Refreshes action buttons (Breakpoint, Mute, Free from Frame) for [member _current_node].
@@ -157,14 +166,54 @@ func clear() -> void:
 	empty_label.text = no_node_text
 	empty_label.show()
 
-## Disconnects [member _current_node]'s signals, if connected.
+## Disconnects [member _current_node] and [member _parent_graph] signals, if connected.
 func _disconnect_current_node() -> void:
 	if _current_node != null:
-		if _current_node.conditions_changed.is_connected(_refresh_conditions):
-			_current_node.conditions_changed.disconnect(_refresh_conditions)
+		if _current_node.conditions_changed.is_connected(_on_node_structure_changed):
+			_current_node.conditions_changed.disconnect(_on_node_structure_changed)
 		if _current_node.changed.is_connected(_refresh_action_buttons):
 			_current_node.changed.disconnect(_refresh_action_buttons)
+	if _parent_graph != null and _parent_graph.changed.is_connected(_on_parent_graph_changed):
+		_parent_graph.changed.disconnect(_on_parent_graph_changed)
 	_current_node = null
+	_parent_graph = null
+	_property_signature.clear()
+
+func _on_node_structure_changed() -> void:
+	if _current_node == null:
+		return
+	_refresh_properties(false)
+	_refresh_conditions()
+
+func _on_parent_graph_changed() -> void:
+	if _current_node == null or _parent_graph == null:
+		return
+	_blackboard = _parent_graph.blackboard
+	_current_node._behavior_properties_cached = false
+	_refresh_properties(false)
+
+func _on_inspector_property_edited(property: String) -> void:
+	if property == "name" and _current_node != null and _parent_graph != null:
+		var edited := EditorInterface.get_inspector().get_edited_object()
+		if edited is BlackboardVariable and _parent_graph.blackboard.has(edited):
+			_on_parent_graph_changed()
+
+func _refresh_properties(force: bool) -> void:
+	if _current_node == null:
+		return
+	var props : Array[Dictionary] = _current_node.get_behavior_property_list()
+	var sig : Array = []
+	for p in props:
+		sig.append([p["name"], p["type"]])
+	if not force and sig == _property_signature:
+		return
+	_property_signature = sig
+	_clear_container(properties_container)
+	var has_properties : bool = not props.is_empty()
+	properties_caption_container.visible = has_properties
+	properties_container.visible = has_properties
+	for p in props:
+		_add_property_row(_current_node, p)
 
 ## Rebuilds [member _conditions_container] from [member _current_node]'s [member BehaviorNode.conditions].
 func _refresh_conditions() -> void:
@@ -204,7 +253,7 @@ func _add_property_row(node: BehaviorNode, property: Dictionary) -> void:
 	
 
 	var name_label := Label.new()
-	name_label.text = String(property["name"])
+	name_label.text = String(property["name"]).trim_prefix("param/")
 	name_label.custom_minimum_size = Vector2(110, 0)
 	name_label.clip_text = true
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL

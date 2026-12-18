@@ -7,10 +7,22 @@ const DISPLAY_INFO : String = "Runs another Behavior Graph ({subgraph}) inside t
 
 const MAX_DEPTH : int = 16
 const DEPTH_META : StringName = &"begraph_subgraph_depth"
+const PARAM_PREFIX : String = "param/"
 
-@export var subgraph : BehaviorGraph = null
+@export var subgraph : BehaviorGraph = null:
+	set(v):
+		if subgraph == v: return
+		subgraph = v
+		_invalidate_params()
 @export var access_point : StringName = &""
-@export var share_blackboard : bool = true
+@export var share_blackboard : bool = true:
+	set(v):
+		if share_blackboard == v: return
+		share_blackboard = v
+		_invalidate_params()
+
+## Constant overrides for exposed subgraph blackboard variables (keyed by "param/<name>").
+@export_storage var _param_overrides : Dictionary[StringName, Variant] = {}
 
 var _cache_key : Array = [] # [subgraph_resource, access_point_wanted]
 var _cached_runtime : BehaviorGraph = null
@@ -76,8 +88,7 @@ func _build_runtime_graph() -> bool:
 	if entry == null:
 		return false
 
-	if eval(&"share_blackboard") == true:
-		_share_blackboard(parent, runtime)
+	_share_blackboard(parent, runtime)
 
 	_runtime_graph = runtime
 	_entry = entry
@@ -97,14 +108,91 @@ func _find_entry(graph : BehaviorGraph, wanted : String) -> BehaviorNode:
 			return n
 	return null
 
+func _invalidate_params() -> void:
+	_behavior_properties_cached = false
+	notify_property_list_changed.call_deferred()
+	conditions_changed.emit()
+
+func _find_subgraph_var(param_key: StringName) -> BlackboardVariable:
+	if subgraph == null:
+		return null
+	return subgraph.get_blackboard_property(StringName(String(param_key).trim_prefix(PARAM_PREFIX)))
+
+func _build_param_properties() -> Array[Dictionary]:
+	var ret : Array[Dictionary] = []
+	if subgraph == null:
+		return ret
+	var parent_graph : BehaviorGraph = get_graph()
+	for bb_var in subgraph.blackboard:
+		if bb_var == null or not bb_var.export_variable or bb_var.name == &"":
+			continue
+		if share_blackboard and parent_graph != null and parent_graph.get_blackboard_property(bb_var.name) != null:
+			continue
+		var val_type : int = typeof(bb_var.value)
+		var usage : int = PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_SCRIPT_VARIABLE
+		if val_type == TYPE_NIL:
+			usage |= PROPERTY_USAGE_NIL_IS_VARIANT
+		ret.append({
+			"name": PARAM_PREFIX + String(bb_var.name),
+			"type": val_type,
+			"hint": PROPERTY_HINT_NONE,
+			"hint_string": "",
+			"usage": usage,
+		})
+	return ret
+
+func get_behavior_property_list() -> Array[Dictionary]:
+	if _behavior_properties_cached:
+		return _cached_behavior_properties
+	super()
+	_cached_behavior_properties.append_array(_build_param_properties())
+	return _cached_behavior_properties
+
+func _get_property_list() -> Array[Dictionary]:
+	return _build_param_properties()
+
+func _get(property: StringName) -> Variant:
+	if String(property).begins_with(PARAM_PREFIX):
+		if get_blackboard_key(property) != &"":
+			return super(property)
+		if _param_overrides.has(property):
+			return _param_overrides[property]
+		var bb_var := _find_subgraph_var(property)
+		return bb_var.value if bb_var != null else null
+	return super(property)
+
+func _set(property: StringName, value: Variant) -> bool:
+	if String(property).begins_with(PARAM_PREFIX):
+		if super(property, value):
+			return true
+		_param_overrides[property] = value
+		emit_changed()
+		return true
+	return super(property, value)
+
 func _share_blackboard(parent : BehaviorGraph, sub : BehaviorGraph) -> void:
+	var auto_share : bool = eval(&"share_blackboard") == true
 	for i in sub.blackboard.size():
-		var sub_variable : BlackboardVariable = sub.blackboard[i]
-		if sub_variable == null: continue
-		for parent_variable in parent.blackboard:
-			if parent_variable != null and parent_variable.name == sub_variable.name:
-				sub.blackboard[i] = parent_variable
-				break
+		var sub_var : BlackboardVariable = sub.blackboard[i]
+		if sub_var == null:
+			continue
+		if auto_share:
+			var same_name_var : BlackboardVariable = parent.get_blackboard_property(sub_var.name)
+			if same_name_var != null:
+				sub.blackboard[i] = same_name_var
+				sub.bind_blackboard_variable(same_name_var)
+				continue
+		if not sub_var.export_variable:
+			continue
+		var param_key := StringName(PARAM_PREFIX + String(sub_var.name))
+		var bound_key : StringName = get_blackboard_key(param_key)
+		if bound_key != &"":
+			var parent_var : BlackboardVariable = parent.get_blackboard_property(bound_key)
+			if parent_var != null:
+				sub.blackboard[i] = parent_var
+				sub.bind_blackboard_variable(parent_var)
+		elif _param_overrides.has(param_key):
+			sub_var.value = _param_overrides[param_key]
 
 func set_instruction() -> String: return "Run subgraph {subgraph} from {access_point} (share blackboard: {share_blackboard})"
 func set_node_category() -> String: return "run_subgraph_node"

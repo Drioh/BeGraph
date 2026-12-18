@@ -137,9 +137,21 @@ func set_blackboard_value(key: StringName, value: Variant) -> void:
 	if prop == null:
 		push_error("BehaviorGraph: key '%s' not found inside blackboard" % key)
 		return
-	if prop.value != value:
+	if typeof(prop.value) != typeof(value) or prop.value != value:
 		prop.value = value
-		blackboard_value_changed.emit(key, value)
+		if not prop.value_changed.is_connected(_on_bb_value_changed.bind(prop.name)):
+			blackboard_value_changed.emit(key, value)
+
+## Forwards [signal BlackboardVariable.value_changed] from [param variable] (including shared ones) to [signal blackboard_value_changed].
+func bind_blackboard_variable(variable: BlackboardVariable) -> void:
+	if variable == null:
+		return
+	var cb := _on_bb_value_changed.bind(variable.name)
+	if not variable.value_changed.is_connected(cb):
+		variable.value_changed.connect(cb)
+
+func _on_bb_value_changed(new_value: Variant, key: StringName) -> void:
+	blackboard_value_changed.emit(key, new_value)
 #endregion
 
 func set_agent(n: Node) -> void:
@@ -150,11 +162,16 @@ func get_agent_node() -> BehaviorAgent:
 
 ## Prepares a freshly duplicated graph for execution: binds it to [param agent], rebuilds successor links from [member connections] and points every node back to this graph.
 func setup_runtime(agent: Node, source_graph: BehaviorGraph = null) -> void:
-	if source_graph != null:
-		for i in source_graph.blackboard.size():
-			var src_var : BlackboardVariable = source_graph.blackboard[i]
-			if src_var != null and not src_var.resource_path.is_empty() and not src_var.is_built_in():
-				blackboard[i] = src_var
+	var graph_path : String = source_graph.resource_path if source_graph != null else resource_path
+	var channel : StringName = agent.blackboard_channel_override if agent is BehaviorAgent else &""
+	var sources : Array[BlackboardVariable] = source_graph.blackboard if source_graph != null else blackboard
+	for i in mini(blackboard.size(), sources.size()):
+		var src_var : BlackboardVariable = sources[i]
+		if src_var == null:
+			continue
+		if src_var.share_scope != BG.ShareScope.LOCAL:
+			blackboard[i] = BG.SharedBlackboard.resolve(src_var, graph_path, channel)
+		bind_blackboard_variable(blackboard[i])
 	set_agent(agent)
 	_resolved_nodes_cache.clear()
 

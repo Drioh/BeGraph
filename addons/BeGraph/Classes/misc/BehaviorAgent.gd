@@ -29,8 +29,10 @@ signal behavior_signal(args: Array)
 		_starting_point_id = &""
 		if Engine.is_editor_hint() and behavior_graph != null and not behavior_graph.changed.is_connected(_on_behavior_graph_changed):
 			behavior_graph.changed.connect(_on_behavior_graph_changed)
-		if behavior_graph != null:
-			notify_property_list_changed.call_deferred()
+		notify_property_list_changed.call_deferred()
+## Optional channel override applied to BlackboardVariables with [constant BG.ShareScope.CHANNEL].
+@export var blackboard_channel_override: StringName = &""
+
 var _behavior_graph : BehaviorGraph #duplicate
 
 ## Which loop drives this agent's ticking. Setting this to [constant ProcessThread.MANUAL] also disables [member enabled], since manual mode expects [method tick] to be called explicitly by user code.
@@ -69,6 +71,15 @@ func _exit_tree() -> void:
 
 func _on_behavior_graph_changed() -> void:
 	notify_property_list_changed.call_deferred()
+
+func _validate_property(property: Dictionary) -> void:
+	if property["name"] != "blackboard_channel_override":
+		return
+	var has_channel : bool = behavior_graph != null and behavior_graph.blackboard.any(
+		func(v: BlackboardVariable): return v != null and v.share_scope == BG.ShareScope.CHANNEL
+	)
+	if not has_channel:
+		property["usage"] &= ~PROPERTY_USAGE_EDITOR
 
 ## Exposes the dynamic [code]starting_point[/code] enum property (UI-only label list) backed by the persisted [member _starting_point_id].
 func _get_property_list() -> Array[Dictionary]:

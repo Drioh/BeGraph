@@ -65,5 +65,3 @@ func _sync_from_node() -> void:
 	if color_picker_button.color != bg_col:
 		color_picker_button.color = bg_col
 		BehaviorGraphLayout.apply_node_colors(self, bg_col, bg_col.lightened(0.35), false)
-
-

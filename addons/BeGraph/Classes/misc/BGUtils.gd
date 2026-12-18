@@ -2,6 +2,42 @@ class_name BG extends Node
 
 const OBP : String = "overridable_blackboard_properties"
 
+enum ShareScope {
+	LOCAL,       ## Private to each BehaviorAgent.
+	GRAPH_ASSET, ## Shared across agents running the same .tres graph.
+	CHANNEL,     ## Shared across agents on the same share_channel (e.g. &"squad_alpha").
+	GLOBAL,      ## Shared globally by variable name.
+}
+
+## Runtime registry for shared BlackboardVariables (never mutates cached .tres resources).
+class SharedBlackboard:
+	static var _store : Dictionary[String, BlackboardVariable] = {}
+
+	static func resolve(src: BlackboardVariable, graph_path: String, channel_override: StringName = &"") -> BlackboardVariable:
+		if src.share_scope == ShareScope.LOCAL:
+			return src.duplicate() as BlackboardVariable
+		var key : String
+		match src.share_scope:
+			ShareScope.GRAPH_ASSET:
+				key = "asset:%s:%s" % [graph_path, src.name]
+			ShareScope.CHANNEL:
+				var ch : StringName = channel_override if channel_override != &"" else src.share_channel
+				key = "channel:%s:%s" % [ch, src.name]
+			ShareScope.GLOBAL:
+				key = "global:%s" % src.name
+		if not _store.has(key):
+			_store[key] = src.duplicate() as BlackboardVariable
+		return _store[key]
+
+	static func clear_all() -> void:
+		_store.clear()
+
+	static func clear_channel(channel: StringName) -> void:
+		var prefix : String = "channel:%s:" % channel
+		for k in _store.keys():
+			if k.begins_with(prefix):
+				_store.erase(k)
+
 ## Messages exchanged via EngineDebugger between game (Bridge) and editor (Plugin).
 ## Formerly its own class (BeGraphProtocol, Debug/BehaviorGraphProtocol.gd), folded in here
 ## so every addon-wide constant lives in a single place.
