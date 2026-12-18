@@ -64,6 +64,10 @@ var _quick_create_hotkeys: Dictionary[Key, String] = {}
 signal selected_node_changed(node: BehaviorNode)
 ## Emitted whenever frame attachments change (attach, detach, delete, undo/redo).
 signal frame_attachments_changed
+## Emitted whenever an undoable edit modifies the current graph.
+signal graph_modified
+## Emitted when the user presses Ctrl+S inside the graph editor.
+signal save_requested
 
 #region Lifecycle
 
@@ -150,6 +154,7 @@ func _input(event: InputEvent) -> void:
 			KEY_X: _on_cut_nodes_request()
 			KEY_V: _on_paste_nodes_request()
 			KEY_D: duplicate_selected_nodes()
+			KEY_S: save_requested.emit()
 			_: handled = false
 	else:
 		handled = false
@@ -157,6 +162,7 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _commit_undo(action_name: String, do_steps: Array, undo_steps: Array) -> void:
+	graph_modified.emit()
 	if undo_redo == null:
 		return
 	undo_redo.create_action(action_name, UndoRedo.MERGE_DISABLE, self)

@@ -14,6 +14,23 @@ var _confirm_dialog : ConfirmationDialog
 
 ## The editor-side half of the live graph debugger, added to the Debugger bottom panel while this plugin is active.
 var _debugger_plugin : BehaviorGraphDebuggerPlugin
+var _inspector_guard : _DiskGraphGuardPlugin
+
+class _DiskGraphGuardPlugin extends EditorInspectorPlugin:
+	var get_working_graph : Callable
+	var open_graph : Callable
+
+	func _can_handle(object: Object) -> bool:
+		return object is BehaviorGraph and object != get_working_graph.call()
+
+	func _parse_begin(object: Object) -> void:
+		var btn := Button.new()
+		btn.text = "Open in BeGraph Editor"
+		btn.pressed.connect(open_graph.bind(object))
+		add_custom_control(btn)
+
+	func _parse_property(object: Object, _type: Variant.Type, _name: String, _hint: PropertyHint, _hint_str: String, _usage: int, _wide: bool) -> bool:
+		return _can_handle(object)
 
 const SETTINGS : Dictionary[String,Variant]={
 	"BeGraph/colors/null_variable_color": Color(1.0, 0.0, 0.235, 1.0),
@@ -89,7 +106,7 @@ func _enter_tree():
 
 	var fs_dock = get_editor_interface().get_file_system_dock()
 	fs_dock.resource_removed.connect(_on_resource_removed)
-	fs_dock.file_removed.connect(_on_file_removed)
+	fs_dock.file_removed.connect(_unload_if_matches)
 	fs_dock.files_moved.connect(_on_files_moved)
 	var efs := EditorInterface.get_resource_filesystem()
 	if efs and not efs.filesystem_changed.is_connected(_on_filesystem_changed):
@@ -98,6 +115,12 @@ func _enter_tree():
 
 	_debugger_plugin = BehaviorGraphDebuggerPlugin.new()
 	add_debugger_plugin(_debugger_plugin)
+	_inspector_guard = _DiskGraphGuardPlugin.new()
+	_inspector_guard.get_working_graph = func(): return begraph_dock.loaded_graph
+	_inspector_guard.open_graph = func(graph: BehaviorGraph):
+		_request_open_graph(graph)
+		dock.make_visible()
+	add_inspector_plugin(_inspector_guard)
 	add_autoload_singleton(DEBUG_BRIDGE_AUTOLOAD_NAME, DEBUG_BRIDGE_SCRIPT_PATH)
 
 	begraph_dock.ready.connect(_connect_dock_buttons, CONNECT_ONE_SHOT)
@@ -114,7 +137,7 @@ func _exit_tree():
 	remove_dock(dock)
 	var fs_dock = get_editor_interface().get_file_system_dock()
 	fs_dock.resource_removed.disconnect(_on_resource_removed)
-	fs_dock.file_removed.disconnect(_on_file_removed)
+	fs_dock.file_removed.disconnect(_unload_if_matches)
 	fs_dock.files_moved.disconnect(_on_files_moved)
 	var efs := EditorInterface.get_resource_filesystem()
 	if efs and efs.filesystem_changed.is_connected(_on_filesystem_changed):
@@ -123,44 +146,50 @@ func _exit_tree():
 	dock.queue_free()
 
 	remove_autoload_singleton(DEBUG_BRIDGE_AUTOLOAD_NAME)
+	remove_inspector_plugin(_inspector_guard)
+	_inspector_guard = null
 	remove_debugger_plugin(_debugger_plugin)
 	_debugger_plugin = null
 
+func _handles(object: Object) -> bool:
+	return object is BehaviorGraph and begraph_dock.loaded_graph != null \
+		and object != begraph_dock.loaded_graph and object.resource_path != "" \
+		and object.resource_path == begraph_dock.loaded_source_path
+
+func _edit(_object: Object) -> void:
+	EditorInterface.edit_resource.call_deferred(begraph_dock.loaded_graph)
+
+func _save_external_data() -> void:
+	if begraph_dock.is_dirty and begraph_dock.loaded_source_path != "":
+		_save_working_to(begraph_dock.loaded_source_path)
+
 func _connect_dock_buttons() -> void:
 	begraph_dock.save_button.pressed.connect(_on_save_pressed)
-	begraph_dock.save_as_button.pressed.connect(_on_save_as_pressed)
+	begraph_dock.save_as_button.pressed.connect(_save_loaded_graph.bind(Callable(), true))
 	begraph_dock.new_button.pressed.connect(_on_new_pressed)
 	begraph_dock.intro_new_button.pressed.connect(_on_new_pressed)
 	begraph_dock.load_button.pressed.connect(_on_load_pressed)
 	begraph_dock.intro_load_button.pressed.connect(_on_load_pressed)
 	begraph_dock.embed_button.pressed.connect(_on_embed_pressed)
+	begraph_dock.graph_edit.save_requested.connect(_on_save_pressed)
 
-## Callback for [signal FileSystemDock.resource_removed]: unloads the currently edited graph (via [method BeGraphDock.load_graph]) if the removed resource is the one currently open in the dock. The dock itself stays visible/present.
+func _unload_if_matches(path: String) -> void:
+	if path != "" and path == begraph_dock.loaded_source_path:
+		begraph_dock.load_graph(null)
+
+## Callback for [signal FileSystemDock.resource_removed]: unloads the currently edited graph if its source resource was removed.
 func _on_resource_removed(resource: Resource) -> void:
-	if begraph_dock.loaded_graph == null:
-		return
-	if resource == begraph_dock.loaded_graph or (resource != null and resource.resource_path != "" and resource.resource_path == begraph_dock.loaded_graph.resource_path):
-		begraph_dock.load_graph(null)
+	if resource != null:
+		_unload_if_matches(resource.resource_path)
 
-## Callback for [signal FileSystemDock.file_removed]: unloads the currently edited graph if its file was deleted from the FileSystem dock.
-func _on_file_removed(file: String) -> void:
-	if begraph_dock.loaded_graph == null:
-		return
-	if begraph_dock.loaded_graph.resource_path == file:
-		begraph_dock.load_graph(null)
-
-## Callback for [signal EditorFileSystem.filesystem_changed]: unloads the currently edited graph if its file no longer exists on disk (e.g. deleted from an external file manager or together with its parent folder).
+## Callback for [signal EditorFileSystem.filesystem_changed]: unloads the currently edited graph if its file no longer exists on disk.
 func _on_filesystem_changed() -> void:
-	if begraph_dock.loaded_graph == null:
-		return
-	var path : String = begraph_dock.loaded_graph.resource_path
-	if path != "" and not FileAccess.file_exists(path):
+	if begraph_dock.loaded_source_path != "" and not FileAccess.file_exists(begraph_dock.loaded_source_path):
 		begraph_dock.load_graph(null)
 
 func _on_files_moved(old_file: String, new_file: String) -> void:
-	if begraph_dock.loaded_graph == null:
-		return
-	if begraph_dock.loaded_graph.resource_path == old_file or begraph_dock.loaded_graph.resource_path == new_file:
+	if begraph_dock.loaded_source_path == old_file:
+		begraph_dock.loaded_source_path = new_file
 		begraph_dock.refresh_label()
 
 func _on_embed_pressed() -> void:
@@ -178,13 +207,21 @@ func _on_embed_pressed() -> void:
 #region Graph opening / saving
 
 func _request_open_graph(new_graph: BehaviorGraph, force_reload: bool = false) -> void:
-	if begraph_dock.loaded_graph == null:
+	if begraph_dock.loaded_graph == null or new_graph == null:
 		begraph_dock.load_graph(new_graph)
 		return
 
-	if new_graph == begraph_dock.loaded_graph:
+	var same_graph : bool = (new_graph == begraph_dock.loaded_graph) \
+		or (new_graph.resource_path != "" and new_graph.resource_path == begraph_dock.loaded_source_path)
+	if same_graph:
 		if force_reload:
 			begraph_dock.load_graph(new_graph)
+		else:
+			begraph_dock.edit_graph()
+		return
+
+	if not begraph_dock.is_dirty:
+		begraph_dock.load_graph(new_graph)
 		return
 
 	_pending_graph = new_graph
@@ -198,52 +235,32 @@ func _on_abandon_confirmed() -> void:
 func _on_abandon_canceled() -> void:
 	var graph : BehaviorGraph = _pending_graph
 	_pending_graph = null
-	# Unload the old graph's UI controls first so their signal connections (e.g.
-	# BehaviorGraphDecoratorTree listening to graph.changed) are torn down before
-	# the resource and its sub-resources are reloaded from disk.
-	var old_graph : BehaviorGraph = begraph_dock.loaded_graph
-	var old_path : String = old_graph.resource_path if old_graph != null else ""
-	begraph_dock.load_graph(null)
-	if old_path != "" and ResourceLoader.exists(old_path):
-		var reloaded := ResourceLoader.load(old_path, "", ResourceLoader.CACHE_MODE_REPLACE_DEEP) as BehaviorGraph
-		if graph == old_graph and reloaded != null:
-			graph = reloaded
 	begraph_dock.load_graph(graph)
 	_confirm_dialog.hide()
 
-func _save_loaded_graph(on_saved: Callable) -> void:
-	var graph : Resource = begraph_dock.loaded_graph
-	var path : String = graph.resource_path
-	if path == "" or not ResourceLoader.exists(path):
-		_prompt_save_path(graph, on_saved)
+func _save_loaded_graph(on_saved: Callable = Callable(), force_dialog: bool = false) -> void:
+	if begraph_dock.loaded_graph == null:
 		return
-	if ResourceSaver.save(graph) != OK:
-		push_error("Couldn't save resource %s" % graph)
+	var path : String = begraph_dock.loaded_source_path
+	if not force_dialog and path != "" and ResourceLoader.exists(path):
+		if _save_working_to(path) and on_saved.is_valid():
+			on_saved.call()
 		return
-	on_saved.call()
-
-func _prompt_save_path(graph: Resource, on_saved: Callable) -> void:
-	_open_file_dialog(EditorFileDialog.FILE_MODE_SAVE_FILE, func(path: String):
-		if _save_graph_to(graph, path):
+	_open_file_dialog(EditorFileDialog.FILE_MODE_SAVE_FILE, func(chosen: String):
+		if _save_working_to(chosen) and on_saved.is_valid():
 			on_saved.call()
 	)
 
 func _on_save_pressed() -> void:
-	_save_loaded_graph(func():
-		print("saved \"%s\" to %s" % [begraph_dock.loaded_graph, begraph_dock.loaded_graph.resource_path])
-	)
-
-func _on_save_as_pressed() -> void:
-	_open_file_dialog(EditorFileDialog.FILE_MODE_SAVE_FILE, func(path: String):
-		if _save_graph_to(begraph_dock.loaded_graph, path):
-			begraph_dock.load_graph(load(path))
-	)
+	_save_loaded_graph(func(): print("saved %s" % begraph_dock.loaded_source_path))
 
 func _on_new_pressed() -> void:
 	_open_file_dialog(EditorFileDialog.FILE_MODE_SAVE_FILE, func(path: String):
-		var err = ResourceSaver.save(BehaviorGraph.new(), path)
-		if err == OK:
-			_request_open_graph(ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_REPLACE_DEEP), true)
+		if BG.save_working_copy(BehaviorGraph.new(), null, path) == OK:
+			EditorInterface.get_resource_filesystem().scan()
+			var created := ResourceLoader.load(path) as BehaviorGraph
+			if created != null:
+				_request_open_graph(created, true)
 	)
 
 func _on_load_pressed() -> void:
@@ -271,12 +288,15 @@ func _open_file_dialog(mode: EditorFileDialog.FileMode, on_selected: Callable) -
 	EditorInterface.get_base_control().add_child(d)
 	d.popup_centered_ratio()
 
-## Saves [param graph] in [param path] and scans the filesystem to reload it. Returns true if save is successful.
-func _save_graph_to(graph: Resource, path: String) -> bool:
-	var err := ResourceSaver.save(graph, path)
+## Saves the dock's working copy to [param path], updates tracking/dirty state, and scans the filesystem.
+func _save_working_to(path: String) -> bool:
+	var err : Error = BG.save_working_copy(begraph_dock.loaded_graph, begraph_dock.graph_edit, path)
 	if err != OK:
-		push_error("Couldn't save resource %s to %s (error %d)" % [graph, path, err])
+		push_error("Couldn't save BehaviorGraph to %s (error %d)" % [path, err])
 		return false
+	begraph_dock.loaded_source_path = path
+	begraph_dock.is_dirty = false
+	begraph_dock.refresh_label()
 	EditorInterface.get_resource_filesystem().scan()
 	return true
 

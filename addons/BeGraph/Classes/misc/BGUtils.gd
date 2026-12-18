@@ -70,6 +70,54 @@ static func upsert_blackboard_row(tree: Tree, rows: Dictionary, var_name: String
 	item.set_text(1, str(value))
 	return item
 
+## Syncs visual positions/frames/connections from [param graph_edit] and saves an isolated copy of [param working] to [param target_path].
+## If a [BehaviorGraph] is already cached at [param target_path], it is updated in-place so open [BehaviorAgent]s refresh automatically.
+static func save_working_copy(working: BehaviorGraph, graph_edit: GraphEdit, target_path: String) -> Error:
+	if working == null or target_path.is_empty():
+		return ERR_INVALID_PARAMETER
+
+	if graph_edit != null:
+		for child in graph_edit.get_children():
+			if child is GraphNode and "node" in child and child.node != null:
+				child.node.position_in_graph = child.position_offset
+			elif child is GraphFrame and "frame" in child and child.frame != null:
+				child.frame.position_in_graph = child.position_offset
+				child.frame.frame_size = child.size
+				child.frame.attached_nodes.assign(graph_edit.get_attached_nodes_of_frame(child.name))
+
+	var snapshot : BehaviorGraph = working.duplicate_deep(Resource.DEEP_DUPLICATE_INTERNAL) as BehaviorGraph
+	for key in snapshot.nodes.keys():
+		var bn : BehaviorNode = snapshot.nodes[key]
+		if bn == null:
+			snapshot.nodes.erase(key)
+		else:
+			for cond in bn.conditions:
+				cond["next"] = null
+
+	var clean_connections : Array[Dictionary] = []
+	for c in (graph_edit.get_connection_list() if graph_edit != null else snapshot.connections):
+		var from_n := StringName(c.get("from_node", &""))
+		var to_n := StringName(c.get("to_node", &""))
+		if snapshot.nodes.has(from_n) and snapshot.nodes.has(to_n):
+			clean_connections.append({"from_node": from_n, "from_port": int(c.get("from_port", 0)), "to_node": to_n, "to_port": int(c.get("to_port", 0)), "keep_alive": false})
+
+	var target : BehaviorGraph = ResourceLoader.load(target_path) as BehaviorGraph if ResourceLoader.has_cached(target_path) else null
+	if target == null:
+		target = snapshot
+	else:
+		target.resource_name = snapshot.resource_name
+		target.next_node_id = snapshot.next_node_id
+		target.blackboard = snapshot.blackboard
+		target.nodes = snapshot.nodes
+	target.connections = clean_connections
+	if target.resource_path != target_path:
+		target.take_over_path(target_path)
+
+	var err : Error = ResourceSaver.save(target, target_path)
+	if err == OK:
+		target.emit_changed()
+	return err
+
 static func format_decorator_summary(decorator: Dictionary, prefix: String = "Decorator: ") -> String:
 	match String(decorator.get("type", "none")):
 		"none", "":
