@@ -112,32 +112,15 @@ var _sequence_frame_entry : WeakRef = null
 
 #region Decorator
 
-## Decorator applied to this node's execution, only meaningful on nodes for which [method supports_decorator] returns true (any category except "access_point_node", with output enabled and no conditions). Read-only in the default inspector: edited through the node's own Tree UI (see [code]BehaviorGraphNode.gd[/code] / [code]%DecoratorTree[/code]) via [method set_decorator_type] and [method set_decorator_field].[br]
-## Fields, used depending on [code]type[/code]:[br]
+## Decorator applied to this node's execution (only when [method supports_decorator] returns true).[br]
+## Fields read depending on [code]type[/code]:[br]
 ## - [code]type[/code]: [code]"none"[/code], [code]"inverter"[/code], [code]"force"[/code], [code]"repeater"[/code], [code]"time_limit"[/code], [code]"cooldown"[/code], [code]"delay"[/code], [code]"condition"[/code].[br]
 ## - [code]variant[/code]: [code]force[/code] (0 Success / 1 Failure) or [code]repeater[/code] (0 Times / 1 Until Success / 2 Until Failure).[br]
 ## - [code]seconds[/code]: main duration for [code]time_limit[/code] / [code]cooldown[/code] / [code]delay[/code].[br]
-## - [code]count[/code]: [code]repeater[/code] in Times mode - number of attempts, [code]0[/code] = infinite.[br]
-## - [code]timeout[/code]: [code]repeater[/code] in Until* mode - seconds before giving up, [code]0[/code] = infinite (same convention as [code]Wait Until.gd[/code]).[br]
-## - [code]between_delay[/code]: [code]repeater[/code] - seconds to wait between one attempt and the next, [code]0[/code] = no wait.[br]
-## - [code]on_timeout[/code]: [code]time_limit[/code] child - 0 Abort / 1 Let Run.[br]
-## - [code]cooldown_mode[/code]: [code]cooldown[/code] child - 0 Always / 1 On Success.[br]
-## - [code]delay_mode[/code]: [code]delay[/code] child - 0 Before / 1 After.[br]
-## - [code]blackboard_key[/code]: [code]condition[/code] - name of the (boolean) [BlackboardVariable] dropped onto it.[br]
-## - [code]condition_expected[/code]: [code]condition[/code] child - 0 True / 1 False.
-@export_custom(PROPERTY_HINT_NONE, "", INTERNAL_USAGE) var decorator : Dictionary = {
-	"type": "none",
-	"variant": 0,
-	"seconds": 0.0,
-	"count": 3,
-	"timeout": 0.0,
-	"between_delay": 0.0,
-	"on_timeout": 0,
-	"cooldown_mode": 0,
-	"delay_mode": 0,
-	"blackboard_key": &"",
-	"condition_expected": 0,
-}
+## - [code]count[/code], [code]timeout[/code], [code]between_delay[/code]: [code]repeater[/code] parameters.[br]
+## - [code]on_timeout[/code] (0 Abort / 1 Let Run), [code]cooldown_mode[/code] (0 Always / 1 On Success), [code]delay_mode[/code] (0 Before / 1 After).[br]
+## - [code]blackboard_key[/code], [code]condition_expected[/code] (0 True / 1 False): [code]condition[/code] parameters.
+@export_custom(PROPERTY_HINT_NONE, "", INTERNAL_USAGE) var decorator : Dictionary = {"type": "none"}
 
 ## Field defaults applied by [method set_decorator_type] whenever [member decorator] switches to a given type - only the fields that type actually reads.
 const DECORATOR_DEFAULTS : Dictionary = {
@@ -151,7 +134,7 @@ const DECORATOR_DEFAULTS : Dictionary = {
 	"condition": {"blackboard_key": &"", "condition_expected": 0},
 }
 
-## Emitted whenever [member decorator] changes (type or a single field), so the node's Tree UI can re-sync itself.
+## Emitted whenever [member decorator] changes (type or a single field).
 signal decorator_changed
 
 ## Generic single-purpose timer, reused across whichever decorator family is active (only one
@@ -351,7 +334,6 @@ func _decorator_condition(delta: float) -> Status:
 ## -    [method set_input], 
 ## -    [method set_output],
 ## -    [method set_allows_multiple_outputs]. 
-## Also triggers a first call to [method get_property_list] so that [member behavior_properties] gets populated via [method set_properties].
 func _init() -> void:
 	node_category = set_node_category()
 	input = set_input()
@@ -361,10 +343,6 @@ func _init() -> void:
 	build_conditions()
 	instruction = set_instruction()
 	allows_multiple_outputs = set_allows_multiple_outputs()
-
-func _validate_property(property: Dictionary) -> void:
-	if property["hint_string"].begins_with("BeGraph"):
-		property["usage"]|=PROPERTY_USAGE_DEFAULT
 
 ## Override this function to set the node category. If the string returned matches one of the categories found in the Project Settings, then it will allow the node to have custom colors for background and border when selected
 func set_node_category()->String:
@@ -465,8 +443,7 @@ func get_graph() -> BehaviorGraph:
 		return null
 	return _graph_ref.get_ref() as BehaviorGraph
 
-## Returns the value stored under the given key (e.g. [code]"type"[/code], [code]"hint"[/code], [code]"blackboard_key"[/code]) if [param info] is provided. [br]
-## Returns the full property [Dictionary] otherwise (or if [param info] is not a valid key (check [param behavior_properties] or [method_add_behavior_property])
+## Returns the value stored under [param info] (e.g. [code]"type"[/code], [code]"hint"[/code], [code]"usage"[/code]) for [param property], or the full property [Dictionary] if [param info] is empty.
 func get_node_property_info(property: StringName, info: String = "") -> Variant:
 	for prop in get_property_list():
 		if prop["name"] != property: 
@@ -504,27 +481,22 @@ func abort_running(visited: Dictionary = {}) -> void:
 	if graph == null:
 		return
 
-	for next_name in _next_ref:
-		if next_name == &"" or visited.has(next_name):
-			continue
-		var next_node : BehaviorNode = graph.nodes.get(next_name, null)
-		if next_node != null:
-			next_node.abort_running(visited)
-
+	var targets : Array[StringName] = _next_ref.duplicate()
 	for cond in conditions:
-		var cond_next : StringName = cond["next"] if cond["next"] else &""
-		if cond_next == &"" or visited.has(cond_next):
+		if cond["next"]:
+			targets.append(StringName(cond["next"]))
+	for target_name in targets:
+		if target_name == &"" or visited.has(target_name):
 			continue
-		var cond_node : BehaviorNode = graph.nodes.get(cond_next, null)
-		if cond_node != null:
-			cond_node.abort_running(visited)
+		var target_node : BehaviorNode = graph.nodes.get(target_name, null)
+		if target_node != null:
+			target_node.abort_running(visited)
 
 ## Override in composite/flow nodes (e.g. Selector, Sequence, Parallel, Run Subgraph, BehaviorFrame) to clean up internal state when aborted externally.
 func _on_abort_running(_visited: Dictionary) -> void:
 	pass
 
-## Public entry point used to actually run this node: calls the concrete [method tick] implementation, then records [member last_status]/[member last_tick_time] and emits [signal ticked].[br]
-## [method tick_next] and [method tick_condition] call this (instead of [method tick] directly) to reach a successor, and [BehaviorAgent] calls this on the graph's starting node - so every tick anywhere in the graph passes through here exactly once. This is what lets external tools (like the live graph debugger) track each node's status without any individual [BehaviorNode] subclass having to report it itself.
+## Public entry point used to run this node: invokes [method tick] (via [method _tick_with_decorator]), handles lifecycle hooks/mute/breakpoint, and records [member last_status]/[member last_tick_time] for the live debugger.
 func do_tick(delta: float) -> Status:
 	if _sequence_frame_entry != null:
 		var seq_frame := _sequence_frame_entry.get_ref() as BehaviorFrame
@@ -741,13 +713,49 @@ func serialize_properties() -> Array:
 func has_behavior_properties() -> bool:
 	return not get_behavior_property_list().is_empty()
 
+static var _base_property_names : Dictionary[StringName, bool] = {}
+
+static func _get_base_property_names() -> Dictionary[StringName, bool]:
+	if _base_property_names.is_empty():
+		var base_script : Script = BehaviorNode
+		for p in base_script.get_script_property_list():
+			_base_property_names[StringName(p["name"])] = true
+	return _base_property_names
+
+## Override in subclasses to hide specific [code]@export[/code] properties from the node UI and debugger.
+func get_excluded_properties() -> PackedStringArray:
+	return PackedStringArray()
+
+## Override in subclasses that expose a dynamically-populated enum (e.g. [EnumSelectorNode]).
+func get_dynamic_enum_options(_property: StringName) -> PackedStringArray:
+	return PackedStringArray()
+
+## Override in subclasses where a [PackedStringArray] property drives [member conditions] dynamically.
+func get_condition_source_property() -> StringName:
+	return &""
+
 func get_behavior_property_list() -> Array[Dictionary]:
 	if _behavior_properties_cached:
 		return _cached_behavior_properties
 	_cached_behavior_properties.clear()
-	for p in get_property_list():
-		if p["hint_string"].begins_with("BeGraph"):
-			_cached_behavior_properties.append(p)
+
+	var base_names : Dictionary[StringName, bool] = _get_base_property_names()
+	var excluded : PackedStringArray = get_excluded_properties()
+	var scr := get_script() as Script
+	if scr == null:
+		return _cached_behavior_properties
+
+	for p in scr.get_script_property_list():
+		var prop_name := StringName(p["name"])
+		if base_names.has(prop_name) or prop_name in excluded:
+			continue
+		var usage : int = int(p["usage"])
+		if (usage & PROPERTY_USAGE_EDITOR) == 0 or (usage & PROPERTY_USAGE_SCRIPT_VARIABLE) == 0:
+			continue
+		if (usage & (PROPERTY_USAGE_GROUP | PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_SUBGROUP)) != 0:
+			continue
+		_cached_behavior_properties.append(p)
+
 	_behavior_properties_cached = true
 	return _cached_behavior_properties
 

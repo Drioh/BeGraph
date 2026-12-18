@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Restart Particles"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Restarts particle emission on a particle system node."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+ "GPUParticles2D,GPUParticles3D,CPUParticles2D,CPUParticles3D") var node : NodePath = NodePath("")
+@export_node_path("GPUParticles2D", "GPUParticles3D", "CPUParticles2D", "CPUParticles3D") var node : NodePath = NodePath("")
 
 func tick(_delta: float) -> Status:
 	var target := eval(&"node", true)

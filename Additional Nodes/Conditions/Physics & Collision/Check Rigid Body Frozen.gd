@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Check Rigid Body Frozen"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
 const DISPLAY_INFO : String = "Checks whether a RigidBody2D or RigidBody3D node is frozen."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"RigidBody2D,RigidBody3D") var node : NodePath = NodePath("")
+@export_node_path("RigidBody2D", "RigidBody3D") var node : NodePath = NodePath("")
 
 var _target : Node = null
 

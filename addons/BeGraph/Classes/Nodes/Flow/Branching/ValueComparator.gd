@@ -5,8 +5,8 @@ const DISPLAY_NAME : String = "Value Comparator"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
 const DISPLAY_INFO : String = "Compares two values and branches based on whether value_1 is greater than, equal to, or less than value_2."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var value_1 : int = 0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var value_2 : int = 0
+@export var value_1 : int = 0
+@export var value_2 : int = 0
 
 func tick(delta: float) -> Status:
 	var v1 = eval(&"value_1")

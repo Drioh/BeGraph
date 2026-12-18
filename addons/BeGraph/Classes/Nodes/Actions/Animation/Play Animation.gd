@@ -5,9 +5,9 @@ const DISPLAY_NAME : String = "Animator"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Plays an animation on an AnimationPlayer node and waits for it to finish."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY+"AnimationPlayer") var animator : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var animation : StringName = &""
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var speed : float = 1.0
+@export_node_path("AnimationPlayer") var animator : NodePath = NodePath("")
+@export var animation : StringName = &""
+@export var speed : float = 1.0
 
 var _animator_ref : AnimationPlayer
 

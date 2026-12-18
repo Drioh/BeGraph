@@ -7,13 +7,13 @@ const DISPLAY_INFO : String = "Moves {node} towards {destination} (Node, Vector2
 
 enum Mode { SPEED, DURATION }
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY, PROPERTY_USAGE_NIL_IS_VARIANT) var destination : Variant = null
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY + "Speed,Duration",) var mode : Mode = Mode.SPEED
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var speed : float = 100.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var duration : float = 1.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var moving_target : bool = false
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var changing_speed : bool = false
+@export var node : NodePath = NodePath("")
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT) var destination : Variant = null
+@export var mode : Mode = Mode.SPEED
+@export var speed : float = 100.0
+@export var duration : float = 1.0
+@export var moving_target : bool = false
+@export var changing_speed : bool = false
 
 var _elapsed : float = 0.0
 

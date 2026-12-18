@@ -7,9 +7,9 @@ const DISPLAY_INFO : String = "Sets the modulate or self_modulate color of a Can
 
 enum Target { MODULATE, SELF_MODULATE }
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"CanvasItem") var node : NodePath = NodePath("")
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+"Modulate,SelfModulate") var target_property : Target = Target.MODULATE
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var color : Color = Color.WHITE
+@export_node_path("CanvasItem") var node : NodePath = NodePath("")
+@export var target_property : Target = Target.MODULATE
+@export var color : Color = Color.WHITE
 
 func tick(_delta: float) -> Status:
 	var target :CanvasItem= eval(&"node", true) as CanvasItem

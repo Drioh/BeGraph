@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Push Error"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Pushes an error message to the Godot debugger console."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var message : String = ""
+@export var message : String = ""
 
 func tick(_delta: float) -> Status:
 	push_error(str(eval(&"message")))

@@ -90,7 +90,7 @@ func _on_memory_toggled(toggled: bool) -> void:
 func _commit_bool_undo(action_name: String, method_name: StringName, new_val: bool, prev_val: bool) -> void:
 	if graph_edit == null or graph_edit.undo_redo == null:
 		return
-	graph_edit.undo_redo.create_action(action_name, UndoRedo.MERGE_DISABLE, graph_edit.current_graph)
+	graph_edit.undo_redo.create_action(action_name, UndoRedo.MERGE_DISABLE, self)
 	graph_edit.undo_redo.add_do_method(self, method_name, new_val)
 	graph_edit.undo_redo.add_undo_method(self, method_name, prev_val)
 	graph_edit.undo_redo.commit_action(false)

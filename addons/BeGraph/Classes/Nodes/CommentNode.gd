@@ -16,6 +16,9 @@ const DISPLAY_INFO : String = "Visual-only annotation node. Shows a title and a 
 func tick(_delta: float) -> Status:
 	return Status.FAILURE
 
+func get_excluded_properties() -> PackedStringArray:
+	return PackedStringArray(["comment_title", "comment_text", "node_size", "border_color", "background_color"])
+
 func set_instruction() -> String: return "{comment}"
 func set_node_category() -> String: return "comment_node"
 func set_input() -> bool: return false

@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Sequence"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
 const DISPLAY_INFO : String = "Ticks each successor in order, stopping at the first that returns FAILURE or RUNNING."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var memory : bool = false
+@export var memory : bool = false
 
 var _position : int = 0
 var _last_running_idx : int = -1

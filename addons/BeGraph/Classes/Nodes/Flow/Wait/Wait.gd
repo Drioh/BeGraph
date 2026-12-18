@@ -5,9 +5,9 @@ const DISPLAY_NAME : String = "Wait"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Waits {seconds}s plus a random offset."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var seconds : float = 1.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var random_minimum : float = 0.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var random_maximum : float = 0.0
+@export var seconds : float = 1.0
+@export var random_minimum : float = 0.0
+@export var random_maximum : float = 0.0
 
 var _elapsed : float = 0.0
 var _target : float = 0.0

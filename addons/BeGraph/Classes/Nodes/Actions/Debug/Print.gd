@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Print"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Prints a string or blackboard variable to the console."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY, PROPERTY_USAGE_NIL_IS_VARIANT) var value : Variant = null
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT) var value : Variant = null
 
 func tick(_delta: float) -> Status:
 	var target_value := eval(&"value")

@@ -5,8 +5,8 @@ const DISPLAY_NAME : String = "Set Character Velocity"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Sets the velocity vector on a CharacterBody2D or CharacterBody3D node and calls move_and_slide()."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE,BG.PROPERTY+ "CharacterBody2D,CharacterBody3D" ) var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var velocity : Vector3 = Vector3.ZERO
+@export_node_path("CharacterBody2D", "CharacterBody3D") var node : NodePath = NodePath("")
+@export var velocity : Vector3 = Vector3.ZERO
 
 func tick(_delta: float) -> Status:
 	var target := eval(&"node", true)

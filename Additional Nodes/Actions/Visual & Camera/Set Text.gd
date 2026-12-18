@@ -7,9 +7,9 @@ const DISPLAY_INFO : String = "Replaces or appends text on a node exposing a tex
 
 enum Mode { REPLACE, APPEND }
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY, PROPERTY_USAGE_NIL_IS_VARIANT) var value : Variant = null
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+"Replace,Append") var mode : Mode = Mode.REPLACE
+@export var node : NodePath = NodePath("")
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT) var value : Variant = null
+@export var mode : Mode = Mode.REPLACE
 
 func tick(_delta: float) -> Status:
 	var target :Node= eval(&"node", true)

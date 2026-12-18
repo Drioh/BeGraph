@@ -5,10 +5,10 @@ const DISPLAY_NAME : String = "Jump"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Applies vertical velocity to {node} (CharacterBody2D/3D) using {jump_height} and gravity.\n\nReturns RUNNING while in the air and SUCCESS upon landing; fails if {node} is not grounded."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY+"CharacterBody2D,CharacterBody3D") var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var jump_height : float = 100.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var wait_for_landing : bool = true
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var custom_gravity : float = -1.0
+@export_node_path("CharacterBody2D", "CharacterBody3D") var node : NodePath = NodePath("")
+@export var jump_height : float = 100.0
+@export var wait_for_landing : bool = true
+@export var custom_gravity : float = -1.0
 
 var _body_ref : Node
 var _left_floor : bool = false

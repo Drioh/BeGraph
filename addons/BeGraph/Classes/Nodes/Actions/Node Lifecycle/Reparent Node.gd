@@ -5,9 +5,9 @@ const DISPLAY_NAME : String = "Reparent Node"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Reparents a node to a new parent, optionally keeping its global transform."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var new_parent : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var keep_global_transform : bool = true
+@export var node : NodePath = NodePath("")
+@export var new_parent : NodePath = NodePath("")
+@export var keep_global_transform : bool = true
 
 func tick(_delta: float) -> Status:
 	var target := eval(&"node", true)

@@ -5,8 +5,8 @@ const DISPLAY_NAME : String = "Set Light Energy"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Sets the energy of a Light2D or Light3D node."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE,BG.PROPERTY+ "Light2D,Light3D") var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var energy : float = 1.0
+@export_node_path("Light2D", "Light3D") var node : NodePath = NodePath("")
+@export var energy : float = 1.0
 
 func tick(_delta: float) -> Status:
 	var target :Node= eval(&"node", true)

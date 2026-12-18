@@ -10,17 +10,17 @@ enum SpeedMode { SPEED, DURATION }
 enum Direction { CLOCKWISE, COUNTERCLOCKWISE }
 enum Axis3D { X, Y, Z }
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"Node2D,Node3D") var node : NodePath = NodePath("")
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+"ToAngle,TowardsNode,ContinuousSpin") var mode : Mode = Mode.TO_ANGLE
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+"Speed,Duration") var speed_mode : SpeedMode = SpeedMode.SPEED
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var angular_speed : float = 90.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var duration : float = 1.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var target_angle : float = 0.0
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"Node2D,Node3D") var target_node : NodePath = NodePath("")
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+"Clockwise,Counterclockwise") var direction : Direction = Direction.CLOCKWISE
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+"X (pitch),Y (yaw/horizontal),Z (roll)") var axis_3d : Axis3D = Axis3D.Y
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var recalculate_target_each_frame : bool = true
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var loop : bool = false
+@export_node_path("Node2D", "Node3D") var node : NodePath = NodePath("")
+@export var mode : Mode = Mode.TO_ANGLE
+@export var speed_mode : SpeedMode = SpeedMode.SPEED
+@export var angular_speed : float = 90.0
+@export var duration : float = 1.0
+@export var target_angle : float = 0.0
+@export_node_path("Node2D", "Node3D") var target_node : NodePath = NodePath("")
+@export var direction : Direction = Direction.CLOCKWISE
+@export var axis_3d : Axis3D = Axis3D.Y
+@export var recalculate_target_each_frame : bool = true
+@export var loop : bool = false
 
 var _node_ref : Node
 var _target_node_ref : Node

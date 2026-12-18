@@ -5,8 +5,8 @@ const DISPLAY_NAME : String = "Destroy Node"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Destroys {node} by calling queue_free(). If {clear_blackboard_key} is set, also clears the blackboard variable holding the reference."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var clear_blackboard_key : StringName = &""
+@export var node : NodePath = NodePath("")
+@export var clear_blackboard_key : StringName = &""
 
 func tick(_delta: float) -> Status:
 	var target := eval(&"node", true)

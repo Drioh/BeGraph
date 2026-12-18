@@ -5,10 +5,10 @@ const DISPLAY_NAME : String = "Navigate To"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Navigates a node towards a target position using a NavigationAgent2D or NavigationAgent3D."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var navigation_agent : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var target : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var speed : float = 100.0
+@export var node : NodePath = NodePath("")
+@export var navigation_agent : NodePath = NodePath("")
+@export var target : NodePath = NodePath("")
+@export var speed : float = 100.0
 
 var _target_node : Node
 var _node : Node

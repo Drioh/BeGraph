@@ -5,8 +5,8 @@ const DISPLAY_NAME : String = "Grid Cell Check"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
 const DISPLAY_INFO : String = "Checks whether a given cell coordinate in a TileMap, TileMapLayer, or GridMap is occupied."
 
-@export_custom(PROPERTY_HINT_NODE_PATH_VALID_TYPES, BG.PROPERTY + "GridMap,TileMap,TileMapLayer") var map : NodePath = ^""
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var cell : Vector3i = Vector3i.ZERO
+@export_node_path("GridMap", "TileMap", "TileMapLayer") var map : NodePath = ^""
+@export var cell : Vector3i = Vector3i.ZERO
 
 var _map : Node = null
 

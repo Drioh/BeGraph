@@ -8,9 +8,9 @@ const DISPLAY_INFO : String = "Runs another Behavior Graph ({subgraph}) inside t
 const MAX_DEPTH : int = 16
 const DEPTH_META : StringName = &"begraph_subgraph_depth"
 
-@export_custom(PROPERTY_HINT_RESOURCE_TYPE, BG.PROPERTY + "BehaviorGraph",) var subgraph : BehaviorGraph = null
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var access_point : StringName = &""
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var share_blackboard : bool = true
+@export var subgraph : BehaviorGraph = null
+@export var access_point : StringName = &""
+@export var share_blackboard : bool = true
 
 var _cache_key : Array = [] # [subgraph_resource, access_point_wanted]
 var _cached_runtime : BehaviorGraph = null
@@ -78,7 +78,6 @@ func _build_runtime_graph() -> bool:
 
 	if eval(&"share_blackboard") == true:
 		_share_blackboard(parent, runtime)
-		runtime._rebuild_blackboard_map()
 
 	_runtime_graph = runtime
 	_entry = entry

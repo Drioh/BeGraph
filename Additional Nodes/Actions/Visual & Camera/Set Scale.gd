@@ -7,9 +7,9 @@ const DISPLAY_INFO : String = "Sets or multiplies the scale of a Node2D or Node3
 
 enum Mode { SET, MULTIPLY }
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node : NodePath = NodePath("")
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+"Set,Multiply") var mode : Mode = Mode.SET
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var scale : Vector3 = Vector3.ONE
+@export var node : NodePath = NodePath("")
+@export var mode : Mode = Mode.SET
+@export var scale : Vector3 = Vector3.ONE
 
 func tick(_delta: float) -> Status:
 	var target :Node= eval(&"node", true)

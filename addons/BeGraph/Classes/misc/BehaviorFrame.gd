@@ -190,6 +190,9 @@ func _on_abort_running(visited: Dictionary) -> void:
 		for child in _sequence_nodes:
 			child.abort_running(visited)
 
+func get_excluded_properties() -> PackedStringArray:
+	return PackedStringArray(["frame_title", "tint_color", "autoshrink", "frame_size", "attached_nodes", "is_sequence", "memory"])
+
 func set_instruction() -> String: return ""
 func tick(delta:float) -> Status: return Status.FAILURE
 func set_node_category() -> String: return "frame_node"

@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Emit Signal"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Emits the 'behavior_signal' on the owning BehaviorAgent with the given arguments."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var args : Array = []
+@export var args : Array = []
 
 func tick(_delta: float) -> Status:
 	var agent := get_agent()

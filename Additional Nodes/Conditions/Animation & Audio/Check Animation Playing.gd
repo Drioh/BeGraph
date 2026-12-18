@@ -5,8 +5,8 @@ const DISPLAY_NAME : String = "Check Animation Playing"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
 const DISPLAY_INFO : String = "Checks whether an AnimationPlayer or AnimatedSprite is currently playing an animation (optionally matching a specific animation name)."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"AnimationPlayer,AnimatedSprite2D,AnimatedSprite3D") var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var animation : StringName = &""
+@export_node_path("AnimationPlayer", "AnimatedSprite2D", "AnimatedSprite3D") var node : NodePath = NodePath("")
+@export var animation : StringName = &""
 
 var _target : Node = null
 

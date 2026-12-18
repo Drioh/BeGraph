@@ -7,10 +7,10 @@ const DISPLAY_INFO : String = "Enables, disables, or toggles idle or physics pro
 
 enum Mode { ON, OFF, TOGGLE }
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node : NodePath = NodePath("")
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+"On,Off,Toggle") var mode : Mode = Mode.ON
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var idle_process : bool = true
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var physics_process : bool = true
+@export var node : NodePath = NodePath("")
+@export var mode : Mode = Mode.ON
+@export var idle_process : bool = true
+@export var physics_process : bool = true
 
 func tick(_delta: float) -> Status:
 	var target := eval(&"node", true)

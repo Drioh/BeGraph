@@ -7,10 +7,10 @@ const DISPLAY_INFO : String = "Sets a parameter on a ShaderMaterial applied to a
 
 const UNIQUE_META : StringName = &"begraph_unique_material"
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY+"CanvasItem,GeometryInstance3D") var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var parameter : StringName = &""
-@export_custom(BG.HINT_NONE, BG.PROPERTY, PROPERTY_USAGE_NIL_IS_VARIANT) var value : Variant = null
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var unique_material : bool = false
+@export_node_path("CanvasItem", "GeometryInstance3D") var node : NodePath = NodePath("")
+@export var parameter : StringName = &""
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT) var value : Variant = null
+@export var unique_material : bool = false
 
 func tick(_delta: float) -> Status:
 	var target := eval(&"node", true)

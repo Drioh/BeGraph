@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Condition"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
 const DISPLAY_INFO : String = "Ticks its successor only if {condition} is true."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var condition : bool = false
+@export var condition : bool = false
 
 func _manual_successor_propagation() -> bool:
 	return true

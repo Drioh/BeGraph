@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Check Timer Running"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
 const DISPLAY_INFO : String = "Checks whether a Timer node is running (not stopped)."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"Timer") var node : NodePath = NodePath("")
+@export_node_path("Timer") var node : NodePath = NodePath("")
 
 var _target : Timer = null
 

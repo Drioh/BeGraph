@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Wait For Particles To Finish"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Waits until a particle system node finishes emitting."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"GPUParticles2D,GPUParticles3D,CPUParticles2D,CPUParticles3D") var node : NodePath = NodePath("")
+@export_node_path("GPUParticles2D", "GPUParticles3D", "CPUParticles2D", "CPUParticles3D") var node : NodePath = NodePath("")
 
 var _emitter : Node = null
 var _finished : bool = false

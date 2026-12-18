@@ -7,10 +7,10 @@ const DISPLAY_INFO : String = "Reads a boolean property or zero-argument boolean
 
 enum Source { PROPERTY, METHOD }
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node : NodePath = NodePath("")
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+"Property,Method") var source : Source = Source.PROPERTY
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var member_name : StringName = &""
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var invert : bool = false
+@export var node : NodePath = NodePath("")
+@export var source : Source = Source.PROPERTY
+@export var member_name : StringName = &""
+@export var invert : bool = false
 
 var _target : Node = null
 

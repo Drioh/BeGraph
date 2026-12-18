@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Check Light Enabled"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
 const DISPLAY_INFO : String = "Checks whether a Light2D or Light3D node is visible (enabled)."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"Light2D,Light3D") var node : NodePath = NodePath("")
+@export_node_path("Light2D", "Light3D") var node : NodePath = NodePath("")
 
 var _target : Node = null
 

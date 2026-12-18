@@ -5,16 +5,16 @@ const DISPLAY_NAME : String = "Spawn Projectile"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Spawns a projectile scene towards a target (Node/NodePath/Vector) or along a direction vector. Updates dynamically if the target is a Blackboard variable."
 
-@export_custom(PROPERTY_HINT_FILE, BG.PROPERTY+"*.tscn,*.scn") var scene_path : String = ""
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var parent : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var origin : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var offset : Vector3 = Vector3.ZERO
-@export_custom(BG.HINT_NONE, BG.PROPERTY, PROPERTY_USAGE_NIL_IS_VARIANT) var target : Variant = null
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var direction : Vector3 = Vector3.RIGHT
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var speed : float = 400.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var relative_to_origin : bool = true
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var lifetime : float = 0.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var variable_name : StringName = &""
+@export_file("*.tscn", "*.scn") var scene_path : String = ""
+@export var parent : NodePath = NodePath("")
+@export var origin : NodePath = NodePath("")
+@export var offset : Vector3 = Vector3.ZERO
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT) var target : Variant = null
+@export var direction : Vector3 = Vector3.RIGHT
+@export var speed : float = 400.0
+@export var relative_to_origin : bool = true
+@export var lifetime : float = 0.0
+@export var variable_name : StringName = &""
 
 var _cached_target_node : Node = null
 var _cached_target_pos : Variant = null

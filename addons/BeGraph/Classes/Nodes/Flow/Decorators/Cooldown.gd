@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Cooldown"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
 const DISPLAY_INFO : String = "Ticks its successor normally, but returns FAILURE immediately for {seconds}s after it last stopped running."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var seconds : float = 2.0
+@export var seconds : float = 2.0
 
 var _cooldown_remaining : float = -1.0
 

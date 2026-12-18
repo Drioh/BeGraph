@@ -8,9 +8,9 @@ const DISPLAY_INFO : String = "Flips a 2D node horizontally or vertically using 
 enum Axis { HORIZONTAL, VERTICAL }
 enum Mode { ON, OFF, TOGGLE }
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"CanvasItem") var node : NodePath = NodePath("")
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+"Horizontal,Vertical") var axis : Axis = Axis.HORIZONTAL
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+"On,Off,Toggle") var mode : Mode = Mode.TOGGLE
+@export_node_path("CanvasItem") var node : NodePath = NodePath("")
+@export var axis : Axis = Axis.HORIZONTAL
+@export var mode : Mode = Mode.TOGGLE
 
 func tick(_delta: float) -> Status:
 	var target :Node= eval(&"node", true)

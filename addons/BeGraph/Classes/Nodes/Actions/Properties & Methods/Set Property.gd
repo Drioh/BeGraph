@@ -5,9 +5,9 @@ const DISPLAY_NAME : String = "Set Property"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Sets an arbitrary property by name on {node} to {value}. Works on any property exposed through set()/get() (built-in or scripted); fails at runtime if {property} doesn't exist on {node}. Use this for a one-off assignment; if you need On/Off/Toggle, Add/Multiply, or Replace/Append semantics, use the dedicated setter node instead."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var property : String = ""
-@export_custom(BG.HINT_NONE, BG.PROPERTY, PROPERTY_USAGE_NIL_IS_VARIANT) var value : Variant = null
+@export var node : NodePath = NodePath("")
+@export var property : String = ""
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT) var value : Variant = null
 
 func tick(_delta: float) -> Status:
 	var target := eval(&"node", true)

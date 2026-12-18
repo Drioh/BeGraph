@@ -7,8 +7,8 @@ const DISPLAY_INFO : String = "Ticks every successor on the same tick."
 
 enum Mode { THRESHOLD, ALL }
 
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+"Threshold,All", PROPERTY_USAGE_DEFAULT) var mode : Mode = Mode.THRESHOLD
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var required_successes : int = 1
+@export var mode : Mode = Mode.THRESHOLD
+@export var required_successes : int = 1
 
 var _finished_children : Dictionary = {}
 

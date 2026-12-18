@@ -5,8 +5,8 @@ const DISPLAY_NAME : String = "Animation Tree Travel"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Commands an AnimationTree state machine to travel to a designated state and waits until that state is reached."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY+"AnimationTree") var anim_tree : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var state : StringName = &""
+@export_node_path("AnimationTree") var anim_tree : NodePath = NodePath("")
+@export var state : StringName = &""
 
 var _playback : AnimationNodeStateMachinePlayback
 

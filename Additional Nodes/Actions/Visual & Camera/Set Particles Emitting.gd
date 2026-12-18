@@ -7,8 +7,8 @@ const DISPLAY_INFO : String = "Sets or toggles the emitting state of a particle 
 
 enum Mode { ON, OFF, TOGGLE }
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"GPUParticles2D,GPUParticles3D,CPUParticles2D,CPUParticles3D") var node : NodePath = NodePath("")
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+"On,Off,Toggle") var mode : Mode = Mode.ON
+@export_node_path("GPUParticles2D", "GPUParticles3D", "CPUParticles2D", "CPUParticles3D") var node : NodePath = NodePath("")
+@export var mode : Mode = Mode.ON
 
 func tick(_delta: float) -> Status:
 	var target : Node = eval(&"node", true)

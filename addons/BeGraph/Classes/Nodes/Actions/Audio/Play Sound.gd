@@ -5,9 +5,9 @@ const DISPLAY_NAME : String = "Play Sound"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Plays {player} (AudioStreamPlayer) at the given {volume_db} and {pitch_scale}.\n\nReturns RUNNING while playing and SUCCESS once playback ends; fails if {player} cannot be resolved."
 
-@export_custom(PROPERTY_HINT_NODE_PATH_VALID_TYPES, BG.PROPERTY + "AudioStreamPlayer") var player : NodePath = ^""
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var volume_db : float = 0.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var pitch_scale : float = 1.0
+@export_node_path("AudioStreamPlayer") var player : NodePath = ^""
+@export var volume_db : float = 0.0
+@export var pitch_scale : float = 1.0
 
 var _audio_player : AudioStreamPlayer
 

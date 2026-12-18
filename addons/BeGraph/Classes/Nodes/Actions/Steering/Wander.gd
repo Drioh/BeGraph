@@ -5,12 +5,12 @@ const DISPLAY_NAME : String = "Wander"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Moves a node randomly around an origin or its current position within a radius, optionally pausing between points."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+ "Node2D,Node3D") var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var radius : float = 200.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var speed : float = 80.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var wait_time : float = 1.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var around_start : bool = true
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var points_to_visit : int = 0
+@export_node_path("Node2D", "Node3D") var node : NodePath = NodePath("")
+@export var radius : float = 200.0
+@export var speed : float = 80.0
+@export var wait_time : float = 1.0
+@export var around_start : bool = true
+@export var points_to_visit : int = 0
 
 var _node_ref : Node
 var _origin : Vector3 = Vector3.ZERO

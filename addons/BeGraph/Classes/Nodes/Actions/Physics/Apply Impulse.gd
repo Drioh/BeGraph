@@ -5,8 +5,8 @@ const DISPLAY_NAME : String = "Apply Impulse"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Applies an impulse vector to a RigidBody2D or RigidBody3D node."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"RigidBody2D,RigidBody3D") var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var impulse : Vector3 = Vector3.ZERO
+@export_node_path("RigidBody2D", "RigidBody3D") var node : NodePath = NodePath("")
+@export var impulse : Vector3 = Vector3.ZERO
 
 func tick(_delta: float) -> Status:
 	var target : Node = eval(&"node", true)

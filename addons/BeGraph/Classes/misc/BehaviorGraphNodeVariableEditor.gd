@@ -120,8 +120,7 @@ func setup_variable_editor(n : BehaviorNode,property:Dictionary,bb:Array[Blackbo
 	node = n
 	
 	if fallback_layer:
-		if not (fallback_layer is BehaviorGraphNodeVariableDropLayer):
-			fallback_layer.set_script(preload("res://addons/BeGraph/Classes/misc/BehaviorGraphNodeVariableDropLayer.gd"))
+		fallback_layer.set_drag_forwarding(Callable(), _can_drop_data, _drop_data)
 		fallback_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_property_info = property
 	refresh_editor(property)
@@ -167,20 +166,14 @@ func refresh_editor(property: Dictionary) -> void:
 	type = property["type"]
 	key = property["name"]
 	
-	var split_hint_string :PackedStringArray = property["hint_string"].split(":",false,2)
-	var hint_string : String = split_hint_string[2] if split_hint_string.size()>2 else ""
-	if property["hint"]==BG.HINT_ENUM and property["hint_string"].begins_with(BG.ENUMERATOR):
-		var constant_map : Dictionary = node.get_script().get_script_constant_map()
-		if constant_map.has(hint_string):
-			hint_string = str(node.get_script().get_script_constant_map()[hint_string])
-			hint_string = hint_string.trim_prefix("{").trim_suffix("}")
-			hint_string = hint_string.remove_char(34).remove_char(32)
-			hint_string = hint_string.replace_char(95,32).to_lower()
-		elif node.get(hint_string) && node.get(hint_string) is PackedStringArray:
-			hint_string = str(node.get(hint_string)).trim_prefix("[").trim_suffix("]")
-			hint_string = hint_string.remove_char(34)
+	var hint : int = int(property["hint"])
+	var hint_string : String = String(property["hint_string"])
+	var dynamic_options : PackedStringArray = node.get_dynamic_enum_options(key)
+	if not dynamic_options.is_empty():
+		hint = PROPERTY_HINT_ENUM
+		hint_string = ",".join(dynamic_options)
 	
-	var new_signature : Array = [type, property["hint"], hint_string, property["usage"]]
+	var new_signature : Array = [type, hint, hint_string, property["usage"]]
 	
 	if new_signature == _editor_signature:
 		return #no need for this editor to refresh, its signature hasn't changed
@@ -195,7 +188,7 @@ func refresh_editor(property: Dictionary) -> void:
 		node, 
 		type, 
 		key, 
-		property["hint"], 
+		hint, 
 		hint_string,
 		EDITOR_USAGES | property["usage"], 
 		true
@@ -222,7 +215,7 @@ func refresh_editor(property: Dictionary) -> void:
 func change_property(property: StringName, new_value: Variant, field: StringName, changing: bool) -> void:
 	if node._set(property, new_value): return
 	
-	if type==TYPE_PACKED_STRING_ARRAY and node.get_node_property_info(property,"hint_string").begins_with(BG.CONDITION):
+	if type == TYPE_PACKED_STRING_ARRAY and property == node.get_condition_source_property():
 		var old_value:Variant = node.get(property)
 		node.set(property, new_value)
 		var previous_size:int = old_value.size()
@@ -283,10 +276,11 @@ func _commit_property_change(property: StringName) -> void:
 		return
 
 	var target_node : BehaviorNode = node
-	graph_edit.undo_redo.create_action("Edit %s" % property, UndoRedo.MERGE_DISABLE, graph_edit.current_graph)
-	graph_edit.undo_redo.add_do_method(target_node, &"apply_property_snapshot", property, after)
-	graph_edit.undo_redo.add_undo_method(target_node, &"apply_property_snapshot", property, before)
-	graph_edit.undo_redo.commit_action(false)
+	graph_edit._commit_undo(
+		"Edit %s" % property,
+		[[&"_invoke_on_node", target_node, &"apply_property_snapshot", [property, after]]],
+		[[&"_invoke_on_node", target_node, &"apply_property_snapshot", [property, before]]]
+	)
 
 ## Callback for [signal BehaviorNode.blackboard_key_set]: if the changed property matches [member key], updates [member linked] to reflect whether a blackboard key is now bound ([param bb_key] non-empty) or not.
 func sync_blackboard_keys(k : StringName = &"",bb_key : StringName = &""):
@@ -389,11 +383,11 @@ func _commit_blackboard_binding(before_key: StringName, after_key: StringName) -
 	var target_node : BehaviorNode = node
 	var target_key : StringName = key
 	var action_name : String = ("Link %s" % key) if after_key != &"" else ("Unlink %s" % key)
-
-	graph_edit.undo_redo.create_action(action_name, UndoRedo.MERGE_DISABLE, graph_edit.current_graph)
-	graph_edit.undo_redo.add_do_method(target_node, &"set_node_property_blackboard_key", target_key, after_key)
-	graph_edit.undo_redo.add_undo_method(target_node, &"set_node_property_blackboard_key", target_key, before_key)
-	graph_edit.undo_redo.commit_action(false)
+	graph_edit._commit_undo(
+		action_name,
+		[[&"_invoke_on_node", target_node, &"set_node_property_blackboard_key", [target_key, after_key]]],
+		[[&"_invoke_on_node", target_node, &"set_node_property_blackboard_key", [target_key, before_key]]]
+	)
 
 ## Callback for [signal BlackboardVariable.name_changed] on [member linked_property]: updates [member bb_reference] and re-binds [member node]'s property to the new name.
 func update_bb_name(n:StringName)->void:

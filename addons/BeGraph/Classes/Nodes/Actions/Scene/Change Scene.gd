@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Change Scene"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Changes the currently active scene to the scene file specified by scene_path."
 
-@export_custom(PROPERTY_HINT_FILE, BG.PROPERTY+"*.tscn,*.scn") var scene_path : String = ""
+@export_file("*.tscn", "*.scn") var scene_path : String = ""
 
 func tick(_delta: float) -> Status:
 	var agent := get_agent()

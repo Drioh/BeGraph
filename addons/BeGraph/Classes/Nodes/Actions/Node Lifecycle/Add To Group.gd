@@ -5,9 +5,9 @@ const DISPLAY_NAME : String = "Add To Group"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Adds a target node to a specified group, optionally making the membership persistent across scene saves."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var group : StringName = &""
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var persistent : bool = false
+@export var node : NodePath = NodePath("")
+@export var group : StringName = &""
+@export var persistent : bool = false
 
 func tick(_delta: float) -> Status:
 	var target := eval(&"node", true)

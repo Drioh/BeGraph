@@ -7,11 +7,11 @@ const DISPLAY_INFO : String = "Advances a PathFollow2D or PathFollow3D node alon
 
 enum Mode { SPEED, DURATION }
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"PathFollow2D,PathFollow3D") var node : NodePath = NodePath("")
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+"Speed,Duration") var mode : Mode = Mode.SPEED
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var speed : float = 100.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var duration : float = 2.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var loop : bool = false
+@export_node_path("PathFollow2D", "PathFollow3D") var node : NodePath = NodePath("")
+@export var mode : Mode = Mode.SPEED
+@export var speed : float = 100.0
+@export var duration : float = 2.0
+@export var loop : bool = false
 
 var _path_follow : Node = null
 var _elapsed : float = 0.0

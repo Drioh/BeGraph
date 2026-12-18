@@ -3,7 +3,6 @@
 [ext_resource type="Script" uid="uid://cge6m18n225eb" path="res://addons/BeGraph/Classes/misc/BehaviorGraphNodeVariableEditor.gd" id="1_w1qui"]
 [ext_resource type="Texture2D" uid="uid://gabkvvih5tb" path="res://addons/BeGraph/Icons/link_icon.svg" id="1_yo868"]
 [ext_resource type="Texture2D" uid="uid://bm47qms27capg" path="res://addons/BeGraph/Icons/unlink_icon.svg" id="2_w1qui"]
-[ext_resource type="Script" path="res://addons/BeGraph/Classes/misc/BehaviorGraphNodeVariableDropLayer.gd" id="3_droplayer"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hdwr6"]
 content_margin_left = 2.0
@@ -91,4 +90,3 @@ unique_name_in_owner = true
 layout_mode = 2
 mouse_filter = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_cy14o")
-script = ExtResource("3_droplayer")

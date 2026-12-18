@@ -7,9 +7,9 @@ const DISPLAY_INFO : String = "Sets a boolean property by name on {node} to On (
 
 enum Mode { ON, OFF, TOGGLE }
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var property : String = ""
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+"On,Off,Toggle") var mode : Mode = Mode.ON
+@export var node : NodePath = NodePath("")
+@export var property : String = ""
+@export var mode : Mode = Mode.ON
 
 func tick(_delta: float) -> Status:
 	var target := eval(&"node", true)

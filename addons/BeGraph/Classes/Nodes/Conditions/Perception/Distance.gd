@@ -5,9 +5,9 @@ const DISPLAY_NAME : String = "Distance"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
 const DISPLAY_INFO : String = "Measures distance between node_a and node_b vs threshold."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node_a : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node_b : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var threshold : float = 0.0
+@export var node_a : NodePath = NodePath("")
+@export var node_b : NodePath = NodePath("")
+@export var threshold : float = 0.0
 
 var _node_a : Node = null
 var _node_b : Node = null

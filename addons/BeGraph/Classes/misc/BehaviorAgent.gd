@@ -23,8 +23,12 @@ signal behavior_signal(args: Array)
 @export var behavior_graph: BehaviorGraph:
 	set(value):
 		if behavior_graph == value: return
+		if Engine.is_editor_hint() and behavior_graph != null and behavior_graph.changed.is_connected(_on_behavior_graph_changed):
+			behavior_graph.changed.disconnect(_on_behavior_graph_changed)
 		behavior_graph = value
-		_starting_point_idx = 0
+		_starting_point_id = &""
+		if Engine.is_editor_hint() and behavior_graph != null and not behavior_graph.changed.is_connected(_on_behavior_graph_changed):
+			behavior_graph.changed.connect(_on_behavior_graph_changed)
 		if behavior_graph != null:
 			notify_property_list_changed.call_deferred()
 var _behavior_graph : BehaviorGraph #duplicate
@@ -45,8 +49,10 @@ var _behavior_graph : BehaviorGraph #duplicate
 ## Counter tracking how many tick attempts have occurred since the last actual execution.
 var _tick_counter: int = 0
 
-## Index of the currently selected access point inside [code]behavior_graph.get_nodes_by_category("access_point_node")[/code], backing the dynamically-built [code]starting_point[/code] inspector enum.
-var _starting_point_idx: int = 0
+## Stable ID ([member Resource.resource_name]) of the selected entry point, saved in the scene instead of a fragile integer index.
+var _starting_point_id: StringName = &""
+## Maps inspector enum display labels to their corresponding entry-point node IDs.
+var _label_to_id: Dictionary[String, StringName] = {}
 ## The [BehaviorNode] (the chosen access point's entry into the graph) that gets ticked by [method _process] / [method _physics_process] / [method tick].
 var starting_node: BehaviorNode = null
 ## [method Time.get_ticks_msec] timestamp of the last manual [method tick] call resolved with no explicit delta (i.e. called with the default [code]-1[/code]). Used by [method _resolve_delta] to compute a fallback per-tick delta for manual ticking; reset whenever an explicit delta is supplied instead, so switching back to delta-less ticking later doesn't report one huge elapsed gap.
@@ -57,48 +63,70 @@ func _update_process_flags() -> void:
 	set_physics_process(enabled and graph_process_mode == ProcessThread.PHYSICS)
 	set_process(enabled and graph_process_mode == ProcessThread.IDLE)
 
-## Exposes the dynamic [code]starting_point[/code] enum property (its options are the labels of every access point found in [member behavior_graph]), used from the inspector to pick which entry point this agent starts ticking from.
+func _exit_tree() -> void:
+	if Engine.is_editor_hint() and behavior_graph != null and behavior_graph.changed.is_connected(_on_behavior_graph_changed):
+		behavior_graph.changed.disconnect(_on_behavior_graph_changed)
+
+func _on_behavior_graph_changed() -> void:
+	notify_property_list_changed.call_deferred()
+
+## Exposes the dynamic [code]starting_point[/code] enum property (UI-only label list) backed by the persisted [member _starting_point_id].
 func _get_property_list() -> Array[Dictionary]:
-	if behavior_graph == null: 
+	if behavior_graph == null:
 		return []
-	
+
 	var ret: Array[Dictionary] = []
 	var nodes := behavior_graph.get_nodes_by_category("access_point_node")
 	var labels := PackedStringArray()
-	
+	_label_to_id.clear()
+
 	for node in nodes:
-		# Fallback to the node name so an unlabeled access point still gets a readable, non-empty enum entry.
-		var label : String = node.label if node.label != "" else String(node.resource_name)
-		labels.append(label)
-	
+		var raw_label: Variant = node.get(&"label")
+		var lbl: String = String(raw_label) if raw_label != null and String(raw_label) != "" else String(node.resource_name)
+		var unique_lbl: String = lbl if not _label_to_id.has(lbl) else "%s (%s)" % [lbl, node.resource_name]
+		_label_to_id[unique_lbl] = StringName(node.resource_name)
+		labels.append(unique_lbl)
+
 	ret.append({
 		"name": "starting_point",
-		"type": TYPE_INT,
+		"type": TYPE_STRING,
 		"hint": PROPERTY_HINT_ENUM,
 		"hint_string": ",".join(labels),
-		"usage": PROPERTY_USAGE_DEFAULT
+		"usage": PROPERTY_USAGE_EDITOR,
+	})
+	ret.append({
+		"name": "_starting_point_id",
+		"type": TYPE_STRING_NAME,
+		"usage": PROPERTY_USAGE_STORAGE,
 	})
 	ret.append_array(get_overridable_property_list())
 	return ret
 
 func _get(property: StringName) -> Variant:
-	if property == "starting_point": 
-		return _starting_point_idx
-	if not property.begins_with(BG.OBP): 
+	if property == &"starting_point":
+		if _starting_point_id != &"":
+			for lbl: String in _label_to_id:
+				if _label_to_id[lbl] == _starting_point_id:
+					return lbl
+		if not _label_to_id.is_empty():
+			return _label_to_id.keys()[0]
+		return ""
+	if not property.begins_with(BG.OBP):
 		return null
 
 	return bb_props[property]
 
 func _set(property: StringName, value: Variant) -> bool:
-	if property == "starting_point":
-		_starting_point_idx = value
+	if property == &"starting_point":
+		var chosen: String = String(value)
+		_starting_point_id = _label_to_id.get(chosen, StringName(chosen))
 		if _behavior_graph != null:
-			_select_starting_node(_starting_point_idx)
+			_select_starting_node()
 		return true
-	
-	if not property.begins_with(BG.OBP): 
+
+	if not property.begins_with(BG.OBP):
 		return false
-	
+
 	bb_props[property] = value
 	return true
 
@@ -113,7 +141,7 @@ func _ready() -> void:
 
 	_behavior_graph = behavior_graph.duplicate_deep(Resource.DEEP_DUPLICATE_ALL)
 	_behavior_graph.setup_runtime(self, behavior_graph)
-	_select_starting_node(_starting_point_idx)
+	_select_starting_node()
 
 	if starting_node == null:
 		push_error("Starting Node not set for Behavior Agent %s" % self)
@@ -180,15 +208,20 @@ func _execute_tick(delta: float) -> void:
 	
 	starting_node.do_tick(delta)
 
-## Resolves [member starting_node] from the access point at [param index] inside [member behavior_graph]'s [code]"access_point_node"[/code] category, or sets it to [code]null[/code] if [member behavior_graph] is unset, has no access points, or [param index] is out of range.
-func _select_starting_node(index: int) -> void:
+## Resolves [member starting_node] by [member _starting_point_id] in O(1), falling back to the first entry point if unset or missing.
+func _select_starting_node() -> void:
 	starting_node = null
 	if _behavior_graph == null: return
 
-	var names := _behavior_graph.get_nodes_names_by_category("access_point_node")
-	if index < 0 or index >= names.size(): return
+	if _starting_point_id != &"" and _behavior_graph.nodes.has(_starting_point_id):
+		starting_node = _behavior_graph.nodes[_starting_point_id]
+		return
 
-	starting_node = _behavior_graph.get_node(names[index])
+	var entries := _behavior_graph.get_nodes_by_category("access_point_node")
+	if not entries.is_empty():
+		if _starting_point_id != &"":
+			push_warning("BehaviorAgent '%s': starting point '%s' not found, falling back to '%s'" % [name, _starting_point_id, entries[0].resource_name])
+		starting_node = entries[0]
 
 func get_overridable_property_list()->Array[Dictionary]:
 	var base_usage := PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_SCRIPT_VARIABLE | PROPERTY_USAGE_NIL_IS_VARIANT

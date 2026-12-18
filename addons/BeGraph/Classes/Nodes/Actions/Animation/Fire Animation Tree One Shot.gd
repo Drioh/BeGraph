@@ -7,9 +7,9 @@ const DISPLAY_INFO : String = "Requests a one-shot animation on an AnimationTree
 
 enum Mode { FIRE, ABORT, FADE_OUT }
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"AnimationTree") var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var one_shot : StringName = &""
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+"Fire,Abort,FadeOut") var mode : Mode = Mode.FIRE
+@export_node_path("AnimationTree") var node : NodePath = NodePath("")
+@export var one_shot : StringName = &""
+@export var mode : Mode = Mode.FIRE
 
 func tick(_delta: float) -> Status:
 	var target := eval(&"node", true) as AnimationTree

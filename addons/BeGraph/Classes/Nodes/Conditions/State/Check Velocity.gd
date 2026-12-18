@@ -7,9 +7,9 @@ const DISPLAY_INFO : String = "Checks whether the linear speed of a CharacterBod
 
 enum Axis { TOTAL, HORIZONTAL, VERTICAL }
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node : NodePath = NodePath("")
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+"Total,Horizontal,Vertical") var axis : Axis = Axis.TOTAL
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var threshold : float = 10.0
+@export var node : NodePath = NodePath("")
+@export var axis : Axis = Axis.TOTAL
+@export var threshold : float = 10.0
 
 var _target : Node = null
 

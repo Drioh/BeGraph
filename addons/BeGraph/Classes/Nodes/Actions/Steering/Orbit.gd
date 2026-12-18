@@ -7,12 +7,12 @@ const DISPLAY_INFO : String = "Orbits a node around a target center point or nod
 
 enum Axis3D { Y, X, Z }
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"Node2D,Node3D") var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY, PROPERTY_USAGE_NIL_IS_VARIANT) var center : Variant = null
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var radius : float = 100.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var angular_speed : float = 90.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var duration : float = 0.0
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+"Y (yaw/horizontal),X (pitch),Z (roll)") var axis_3d : Axis3D = Axis3D.Y
+@export_node_path("Node2D", "Node3D") var node : NodePath = NodePath("")
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT) var center : Variant = null
+@export var radius : float = 100.0
+@export var angular_speed : float = 90.0
+@export var duration : float = 0.0
+@export var axis_3d : Axis3D = Axis3D.Y
 
 var _node_ref : Node
 var _center_ref : Node

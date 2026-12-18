@@ -5,8 +5,8 @@ const DISPLAY_NAME : String = "Wait Until"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Waits until a condition evaluates to true, with an optional timeout duration."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var condition : bool = false
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var timeout : float = 0.0
+@export var condition : bool = false
+@export var timeout : float = 0.0
 
 var _elapsed : float = 0.0
 

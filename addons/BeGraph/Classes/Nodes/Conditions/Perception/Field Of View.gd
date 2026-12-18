@@ -7,11 +7,11 @@ const DISPLAY_INFO : String = "Checks if target is within node's field of view a
 
 enum Forward { POS_X, NEG_X, POS_Y, NEG_Y, POS_Z, NEG_Z }
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"Node2D,Node3D") var node : NodePath = NodePath("")
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"Node2D,Node3D") var target : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var angle : float = 90.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var max_distance : float = 0.0
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+"+X (2D right),-X (2D left),+Y (2D down),-Y (2D up),+Z (3D back),-Z (3D forward)") var forward : Forward = Forward.POS_X
+@export_node_path("Node2D", "Node3D") var node : NodePath = NodePath("")
+@export_node_path("Node2D", "Node3D") var target : NodePath = NodePath("")
+@export var angle : float = 90.0
+@export var max_distance : float = 0.0
+@export var forward : Forward = Forward.POS_X
 
 var _node_ref : Node
 var _target_ref : Node

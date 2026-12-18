@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Check Camera Current"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
 const DISPLAY_INFO : String = "Checks whether a Camera2D or Camera3D node is currently active."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"Camera2D,Camera3D") var node : NodePath = NodePath("")
+@export_node_path("Camera2D", "Camera3D") var node : NodePath = NodePath("")
 
 var _target : Node = null
 

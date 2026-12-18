@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Check Particles Emitting"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
 const DISPLAY_INFO : String = "Checks whether a particle emitter node is currently emitting particles."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+ "GPUParticles2D,GPUParticles3D,CPUParticles2D,CPUParticles3D") var node : NodePath = NodePath("")
+@export_node_path("GPUParticles2D", "GPUParticles3D", "CPUParticles2D", "CPUParticles3D") var node : NodePath = NodePath("")
 
 var _target : Node = null
 

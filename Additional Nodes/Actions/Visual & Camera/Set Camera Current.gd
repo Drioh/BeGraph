@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Set Camera Current"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Sets a Camera2D or Camera3D node as the current active camera."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"Camera2D,Camera3D") var node : NodePath = NodePath("")
+@export_node_path("Camera2D", "Camera3D") var node : NodePath = NodePath("")
 
 func tick(_delta: float) -> Status:
 	var target :Node= eval(&"node", true)

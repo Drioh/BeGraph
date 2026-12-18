@@ -7,7 +7,7 @@ const DISPLAY_INFO : String = "Pauses, unpauses, or toggles the paused state of 
 
 enum Mode { ON, OFF, TOGGLE }
 
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+ "On,Off,Toggle") var mode : Mode = Mode.ON
+@export var mode : Mode = Mode.ON
 
 func tick(_delta: float) -> Status:
 	var agent : Node = get_agent()

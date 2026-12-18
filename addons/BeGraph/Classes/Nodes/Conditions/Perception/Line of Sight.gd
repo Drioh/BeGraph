@@ -5,8 +5,8 @@ const DISPLAY_NAME : String = "Line Of Sight"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
 const DISPLAY_INFO : String = "Casts a ray between raycast and target node to check for unobstructed line of sight."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY+"RayCast2D,RayCast3D") var raycast : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY+"Node") var target : NodePath = NodePath("")
+@export_node_path("RayCast2D", "RayCast3D") var raycast : NodePath = NodePath("")
+@export_node_path("Node") var target : NodePath = NodePath("")
 
 var _ray : Node = null
 var _target_ref : Node = null

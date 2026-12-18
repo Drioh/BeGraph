@@ -5,8 +5,8 @@ const DISPLAY_NAME : String = "Wait For Signal"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Waits until a specific signal is emitted on the target node."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var signal_name : StringName = &""
+@export var node : NodePath = NodePath("")
+@export var signal_name : StringName = &""
 
 var _target_obj : Object = null
 var _sig_name : StringName = &""

@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Repeat"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
 const DISPLAY_INFO : String = "Ticks its successor repeatedly."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var times : int = 3
+@export var times : int = 3
 
 var _current_count : int = 0
 

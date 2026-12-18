@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Time Limit"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
 const DISPLAY_INFO : String = "Ticks its successor, but forces FAILURE if it hasn't finished within {seconds}s."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var seconds : float = 5.0
+@export var seconds : float = 5.0
 
 var _elapsed : float = 0.0
 

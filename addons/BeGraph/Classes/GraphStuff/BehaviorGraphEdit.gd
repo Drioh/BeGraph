@@ -130,40 +130,62 @@ func _input(event: InputEvent) -> void:
 	if key_event == null:
 		return
 
+	var handled : bool = true
 	if not key_event.ctrl_pressed and not key_event.alt_pressed and not key_event.shift_pressed:
 		if key_event.keycode == _focus_key:
 			focus_selection()
-			get_viewport().set_input_as_handled()
 		elif key_event.keycode == _mute_key:
 			toggle_selected_nodes_debug_flag(&"mute")
-			get_viewport().set_input_as_handled()
 		elif key_event.keycode == _breakpoint_key:
 			toggle_selected_nodes_debug_flag(&"breakpoint")
-			get_viewport().set_input_as_handled()
 		elif key_event.keycode == _toggle_frame_key:
 			toggle_frame_on_selection()
-			get_viewport().set_input_as_handled()
 		elif _quick_create_hotkeys.has(key_event.keycode):
 			_quick_create_node(_quick_create_hotkeys[key_event.keycode])
-			get_viewport().set_input_as_handled()
-		return
+		else:
+			handled = false
+	elif key_event.ctrl_pressed and not key_event.alt_pressed and not key_event.shift_pressed:
+		match key_event.keycode:
+			KEY_C: copy_selected_nodes()
+			KEY_X: _on_cut_nodes_request()
+			KEY_V: _on_paste_nodes_request()
+			KEY_D: duplicate_selected_nodes()
+			_: handled = false
+	else:
+		handled = false
+	if handled:
+		get_viewport().set_input_as_handled()
 
-	if not key_event.ctrl_pressed or key_event.alt_pressed or key_event.shift_pressed:
+func _commit_undo(action_name: String, do_steps: Array, undo_steps: Array) -> void:
+	if undo_redo == null:
 		return
+	undo_redo.create_action(action_name, UndoRedo.MERGE_DISABLE, self)
+	for step in do_steps:
+		_register_undo_step(true, step)
+	for step in undo_steps:
+		_register_undo_step(false, step)
+	undo_redo.commit_action(false)
 
-	match key_event.keycode:
-		KEY_C:
-			copy_selected_nodes()
-			get_viewport().set_input_as_handled()
-		KEY_X:
-			_on_cut_nodes_request()
-			get_viewport().set_input_as_handled()
-		KEY_V:
-			_on_paste_nodes_request()
-			get_viewport().set_input_as_handled()
-		KEY_D:
-			duplicate_selected_nodes()
-			get_viewport().set_input_as_handled()
+func _invoke_on_node(target: BehaviorNode, method: StringName, args: Array) -> void:
+	if target != null and is_instance_valid(target):
+		target.callv(method, args)
+
+func _register_undo_step(is_do: bool, step: Array) -> void:
+	var m : StringName = step[0]
+	if is_do:
+		match step.size():
+			1: undo_redo.add_do_method(self, m)
+			2: undo_redo.add_do_method(self, m, step[1])
+			3: undo_redo.add_do_method(self, m, step[1], step[2])
+			4: undo_redo.add_do_method(self, m, step[1], step[2], step[3])
+			5: undo_redo.add_do_method(self, m, step[1], step[2], step[3], step[4])
+	else:
+		match step.size():
+			1: undo_redo.add_undo_method(self, m)
+			2: undo_redo.add_undo_method(self, m, step[1])
+			3: undo_redo.add_undo_method(self, m, step[1], step[2])
+			4: undo_redo.add_undo_method(self, m, step[1], step[2], step[3])
+			5: undo_redo.add_undo_method(self, m, step[1], step[2], step[3], step[4])
 
 ## Group-toggles [param flag] ([code]&"mute"[/code] or [code]&"breakpoint"[/code]) on every eligible selected node:
 ## if at least one selected node does not have it enabled, enables it on all of them; otherwise disables it on all.
@@ -207,13 +229,12 @@ func set_nodes_debug_flag(nodes: Array, flag: StringName, enabled: bool) -> void
 		return
 
 	_apply_debug_flags(after)
-	if undo_redo != null:
-		var verb : String = "Mute" if flag == &"mute" else "Breakpoint"
-		var action_name : String = "%s %s" % ["Enable" if enabled else "Disable", verb]
-		undo_redo.create_action(action_name, UndoRedo.MERGE_DISABLE, current_graph)
-		undo_redo.add_do_method(self, &"_apply_debug_flags", after)
-		undo_redo.add_undo_method(self, &"_apply_debug_flags", before)
-		undo_redo.commit_action(false)
+	var verb : String = "Mute" if flag == &"mute" else "Breakpoint"
+	_commit_undo(
+		"%s %s" % ["Enable" if enabled else "Disable", verb],
+		[[&"_apply_debug_flags", after]],
+		[[&"_apply_debug_flags", before]]
+	)
 
 func _apply_debug_flags(states: Dictionary) -> void:
 	for bn in states:
@@ -331,27 +352,16 @@ func add_node(script_path: String = "") -> BehaviorGraphNodeBase:
 	var position : Vector2 = (_last_popup_local_pos + scroll_offset) / zoom
 	var node_name : StringName = _generate_unique_node_name()
 	var node : BehaviorGraphNodeBase = _instantiate_node(load(script_path).new(), position, node_name)
-
-	if undo_redo != null:
-		undo_redo.create_action("Create %s" % node_name, UndoRedo.MERGE_DISABLE, current_graph)
-		undo_redo.add_do_method(self, &"_do_create_node", script_path, node_name, position)
-		undo_redo.add_undo_method(self, &"_do_remove_node", node_name, node.node)
-		undo_redo.commit_action(false) # already performed above; this only records it
-
+	var created : Array[BehaviorNode] = [node.node]
+	_commit_undo("Create %s" % node_name, [[&"_do_load_nodes", created]], [[&"_do_remove_nodes", created]])
 	return node
 
 ## Shared instantiation step: builds the visual node for [param behavior_node] at [param position],
-## optionally forcing its name to [param forced_name] (used so redo recreates the exact same name).
+## optionally forcing its name to [param forced_name].
 func _instantiate_node(behavior_node: BehaviorNode, position: Vector2, forced_name: StringName = &"") -> BehaviorGraphNodeBase:
 	behavior_node.resource_name = forced_name if forced_name != &"" else _generate_unique_node_name()
 	behavior_node.position_in_graph = position
 	return load_node(behavior_node, true)
-
-## Redo half of [method add_node].
-func _do_create_node(script_path: String, node_name: StringName, position: Vector2) -> void:
-	if current_graph.nodes.has(node_name) or has_node(NodePath(node_name)): return
-	
-	_instantiate_node(load(script_path).new(), position, node_name)
 
 ## Undo half of [method add_node] (also reused by delete/paste/embed to remove a single node).
 func _do_remove_node(node_name: StringName, behavior_node: BehaviorNode) -> void:
@@ -408,101 +418,61 @@ func _on_delete_nodes_request(nodes: Array[StringName], action_verb: String = "D
 		
 		touched_connections.append(c)
 
-	var frame_snapshots : Dictionary = {} # frame name -> snapshot dict, built below
-	var deleted_behavior_nodes : Dictionary = {} # node name -> BehaviorNode
+	var deleted_frames : Array[BehaviorFrame] = []
+	var frame_attached : Dictionary = {} # BehaviorFrame -> Array[StringName]
+	var deleted_nodes : Array[BehaviorNode] = []
 
 	for n in to_delete:
 		var element := get_node_or_null(NodePath(n))
 		if element is BehaviorGraphFrame:
-			frame_snapshots[n] = _capture_frame_snapshot(element as BehaviorGraphFrame)
+			var f_res : BehaviorFrame = (element as BehaviorGraphFrame).frame
+			deleted_frames.append(f_res)
+			frame_attached[f_res] = get_attached_nodes_of_frame(element.name).duplicate()
 		elif element is BehaviorGraphNodeBase:
-			deleted_behavior_nodes[n] = (element as BehaviorGraphNodeBase).node
+			deleted_nodes.append((element as BehaviorGraphNodeBase).node)
 
-	_do_disconnect_many(touched_connections)
-	for n in to_delete:
-		if frame_snapshots.has(n):
-			_do_remove_frame(frame_snapshots[n])
-		elif deleted_behavior_nodes.has(n):
-			_do_remove_node(n, deleted_behavior_nodes[n])
+	_do_delete_batch(deleted_nodes, deleted_frames, touched_connections)
+	var action_name : String = "%s Node" % action_verb if to_delete.size() == 1 else "%s %d Nodes" % [action_verb, to_delete.size()]
+	_commit_undo(
+		action_name,
+		[[&"_do_delete_batch", deleted_nodes, deleted_frames, touched_connections]],
+		[[&"_do_restore_batch", deleted_nodes, deleted_frames, frame_attached, touched_connections]]
+	)
+
+func _do_delete_batch(nodes_to_remove: Array[BehaviorNode], frames_to_remove: Array[BehaviorFrame], conns: Array[Dictionary]) -> void:
+	_do_disconnect_many(conns)
+	for f in frames_to_remove:
+		_do_remove_frame(f)
+	_do_remove_nodes(nodes_to_remove)
 	_sync_frame_attachments()
-	_emit_no_selection()
-
-	if undo_redo != null:
-		var action_name : String = "%s Node" % action_verb if to_delete.size() == 1 else "%s %d Nodes" % [action_verb, to_delete.size()]
-		undo_redo.create_action(action_name, UndoRedo.MERGE_DISABLE, current_graph)
-
-		undo_redo.add_do_method(self, &"_do_disconnect_many", touched_connections)
-		for n in to_delete:
-			if frame_snapshots.has(n):
-				undo_redo.add_do_method(self, &"_do_remove_frame", frame_snapshots[n])
-			elif deleted_behavior_nodes.has(n):
-				undo_redo.add_do_method(self, &"_do_remove_node", n, deleted_behavior_nodes[n])
-		undo_redo.add_do_method(self, &"_sync_frame_attachments")
-		undo_redo.add_do_method(self, &"_emit_no_selection")
-
-		# Undo order: a node/frame must exist again before any connection touching it is restored.
-		for n in to_delete:
-			if frame_snapshots.has(n):
-				undo_redo.add_undo_method(self, &"_do_recreate_frame", frame_snapshots[n])
-			elif deleted_behavior_nodes.has(n):
-				undo_redo.add_undo_method(self, &"_do_recreate_node", n, deleted_behavior_nodes[n])
-		undo_redo.add_undo_method(self, &"_do_connect_many", touched_connections)
-		undo_redo.add_undo_method(self, &"_sync_frame_attachments")
-		undo_redo.add_undo_method(self, &"_emit_no_selection")
-
-		undo_redo.commit_action(false)
-
-## Emits selected_node_changed(null): a real method (not a closure), required since
-## add_do_method/add_undo_method on EditorUndoRedoManager take (object, method_name), never a
-## Callable.
-func _emit_no_selection() -> void:
 	selected_node_changed.emit(null)
 
-func _do_recreate_node(n: StringName, behavior_node: BehaviorNode) -> void:
-	if has_node(NodePath(n)): return
-	
-	load_node(behavior_node, true)
+func _do_restore_batch(nodes_to_add: Array[BehaviorNode], frames_to_add: Array[BehaviorFrame], frame_attached: Dictionary, conns: Array[Dictionary]) -> void:
+	_do_load_nodes(nodes_to_add)
+	for f in frames_to_add:
+		if frame_attached.has(f):
+			f.attached_nodes = (frame_attached[f] as Array).duplicate()
+		_do_add_frame(f)
+	_do_connect_many(conns)
+	_sync_frame_attachments()
+	selected_node_changed.emit(null)
 
-func _do_remove_frame(snapshot: Dictionary) -> void:
-	for element_name in get_attached_nodes_of_frame(snapshot["name"]).duplicate():
+func _do_add_frame(frame_node: BehaviorFrame) -> BehaviorGraphFrame:
+	var existing := get_node_or_null(NodePath(frame_node.resource_name)) as BehaviorGraphFrame
+	if existing != null:
+		return existing
+	current_graph.add_node(frame_node)
+	return load_frame(frame_node)
+
+func _do_remove_frame(frame_node: BehaviorFrame) -> void:
+	var fname := StringName(frame_node.resource_name)
+	for element_name in get_attached_nodes_of_frame(fname).duplicate():
 		detach_graph_element_from_frame(element_name)
-	current_graph.remove_node(snapshot["resource"])
-	var el := get_node_or_null(NodePath(snapshot["name"]))
-	if el:
+	current_graph.remove_node(frame_node)
+	var el := get_node_or_null(NodePath(fname))
+	if el != null:
 		remove_child(el)
 		el.queue_free()
-
-func _capture_frame_snapshot(frame: BehaviorGraphFrame) -> Dictionary:
-	return {
-		"name": StringName(frame.name),
-		"resource": frame.frame,
-		"title": frame.frame.frame_title,
-		"tint_color": frame.frame.tint_color,
-		"position": frame.frame.position_in_graph,
-		"size": frame.frame.frame_size,
-		"autoshrink": frame.frame.autoshrink,
-		"is_sequence": frame.frame.is_sequence,
-		"memory": frame.frame.memory,
-		"attached": get_attached_nodes_of_frame(frame.name).duplicate(),
-	}
-
-func _apply_frame_snapshot(frame_resource: BehaviorFrame, snapshot: Dictionary) -> void:
-	frame_resource.frame_title = snapshot["title"]
-	frame_resource.tint_color = snapshot["tint_color"]
-	frame_resource.position_in_graph = snapshot["position"]
-	frame_resource.frame_size = snapshot["size"]
-	frame_resource.autoshrink = snapshot["autoshrink"]
-	frame_resource.is_sequence = snapshot.get("is_sequence", false)
-	frame_resource.memory = snapshot.get("memory", false)
-	frame_resource.attached_nodes = (snapshot["attached"] as Array).duplicate()
-
-func _do_recreate_frame(snapshot: Dictionary) -> void:
-	if has_node(NodePath(snapshot["name"])): return
-	
-	var frame_resource : BehaviorFrame = snapshot["resource"]
-	_apply_frame_snapshot(frame_resource, snapshot)
-	current_graph.add_node(frame_resource)
-	load_frame(frame_resource)
 	
 ## Callback for [signal GraphEdit.node_selected]: forwards the selected node's [BehaviorNode].
 func _on_node_selected(node: Node) -> void:
@@ -543,21 +513,13 @@ func connect_nodes(from_node: StringName, from_port: int, to_node: StringName, t
 	)
 
 	_do_connect(c)
-	if undo_redo != null:
-		undo_redo.create_action("Connect %s -> %s" % [from_node, to_node], UndoRedo.MERGE_DISABLE, current_graph)
-		undo_redo.add_do_method(self, &"_do_connect", c)
-		undo_redo.add_undo_method(self, &"_do_disconnect", c)
-		undo_redo.commit_action(false)
+	_commit_undo("Connect %s -> %s" % [from_node, to_node], [[&"_do_connect", c]], [[&"_do_disconnect", c]])
 
 ## Removes a connection: updates the source [BehaviorNode] via [method BehaviorNode.remove_next], [member BehaviorGraph.connections], and the visual connection.
 func disconnect_nodes(from_node: StringName, from_port: int, to_node: StringName, to_port: int) -> void:
 	var c: Dictionary = _make_connection(from_node, from_port, to_node, to_port)
 	_do_disconnect(c)
-	if undo_redo != null:
-		undo_redo.create_action("Disconnect %s -> %s" % [from_node, to_node], UndoRedo.MERGE_DISABLE, current_graph)
-		undo_redo.add_do_method(self, &"_do_disconnect", c)
-		undo_redo.add_undo_method(self, &"_do_connect", c)
-		undo_redo.commit_action(false)
+	_commit_undo("Disconnect %s -> %s" % [from_node, to_node], [[&"_do_disconnect", c]], [[&"_do_connect", c]])
 
 ## Shared do/undo primitive for a single connection. Reused by connect/disconnect themselves and
 ## by delete/paste/embed, so there is one source of truth for what "connecting" actually means.
@@ -729,20 +691,7 @@ func _on_node_popup_closed(popup: PopupMenu) -> void:
 ## Appends custom node paths defined in ProjectSettings ([constant CUSTOM_NODES_PATHS_SETTING])
 ## as top-level macro-items named after each pointed folder.
 func _append_custom_node_paths(root_popup: PopupMenu) -> void:
-	if not ProjectSettings.has_setting(CUSTOM_NODES_PATHS_SETTING): return
-	
-	var setting_val: Variant = ProjectSettings.get_setting(CUSTOM_NODES_PATHS_SETTING)
-	var paths: PackedStringArray = []
-	
-	if setting_val is PackedStringArray:
-		paths = setting_val
-	elif setting_val is Array:
-		for p in setting_val:
-			if p is not String: continue
-			
-			paths.append(p)
-	elif setting_val is String and not setting_val.is_empty():
-		paths.append(setting_val)
+	var paths : PackedStringArray = PackedStringArray(ProjectSettings.get_setting(CUSTOM_NODES_PATHS_SETTING, PackedStringArray()))
 
 	for custom_path in paths:
 		var trimmed := custom_path.strip_edges()
@@ -944,18 +893,12 @@ func _paste_snapshot(snapshot : Dictionary, offset : Vector2) -> void:
 	_do_connect_many(new_connections)
 	_do_select_nodes(pasted_names)
 
-	if undo_redo != null:
-		var action_name : String = "Paste Node" if copies.size() == 1 else "Paste %d Nodes" % copies.size()
-		undo_redo.create_action(action_name, UndoRedo.MERGE_DISABLE, current_graph)
-
-		undo_redo.add_do_method(self, &"_do_load_nodes", copies)
-		undo_redo.add_do_method(self, &"_do_connect_many", new_connections)
-		undo_redo.add_do_method(self, &"_do_select_nodes", pasted_names)
-
-		undo_redo.add_undo_method(self, &"_do_disconnect_many", new_connections)
-		undo_redo.add_undo_method(self, &"_do_remove_nodes", copies)
-
-		undo_redo.commit_action(false)
+	var action_name : String = "Paste Node" if copies.size() == 1 else "Paste %d Nodes" % copies.size()
+	_commit_undo(
+		action_name,
+		[[&"_do_load_nodes", copies], [&"_do_connect_many", new_connections], [&"_do_select_nodes", pasted_names]],
+		[[&"_do_disconnect_many", new_connections], [&"_do_remove_nodes", copies]]
+	)
 
 ## Loads every not-yet-present node in [param copies] (shared by paste/duplicate's redo and by
 ## embed_graph's redo: on first commit the nodes are already loaded live by the caller, so this
@@ -1039,26 +982,6 @@ func _clone_nodes_and_connections(sources: Array, source_connections: Array, off
 			continue
 		append_remapped_connection.call(name_map[from_orig], int(c["from_port"]), name_map[to_orig], int(c["to_port"]))
 
-	# Also remap any successor references stored directly in _next_ref or conditions on the source nodes.
-	for src : BehaviorNode in sources:
-		var from_orig := StringName(src.resource_name)
-		if not name_map.has(from_orig):
-			continue
-		var from_new : StringName = name_map[from_orig]
-		if src.output:
-			for next_orig in src._next_ref:
-				var target_orig := StringName(next_orig)
-				if name_map.has(target_orig):
-					append_remapped_connection.call(from_new, 0, name_map[target_orig], 0)
-		else:
-			for port_idx in src.conditions.size():
-				var cond_next = src.conditions[port_idx].get("next", null)
-				if cond_next == null or StringName(cond_next) == &"":
-					continue
-				var target_orig := StringName(cond_next)
-				if name_map.has(target_orig):
-					append_remapped_connection.call(from_new, port_idx, name_map[target_orig], 0)
-
 	return {"copies": copies, "connections": new_connections}
 
 ## Top-left corner (graph coordinates) of the bounding box of the snapshot's nodes.
@@ -1138,45 +1061,17 @@ func embed_graph(source: BehaviorGraph, include_access_points: bool = false) -> 
 	for copy in copies:
 		frame_node.attached_nodes.append(copy.resource_name)
 
-	# Perform the embed directly (so the frame can be returned synchronously); the action below
-	# only records how to undo/redo it, reusing these exact same resource objects.
-	for copy in copies:
-		load_node(copy, true)
-	for c in new_connections:
-		_do_connect(c)
-	current_graph.add_node(frame_node)
-	var frame : BehaviorGraphFrame = load_frame(frame_node)
+	_do_load_nodes(copies)
+	_do_connect_many(new_connections)
+	var frame : BehaviorGraphFrame = _do_add_frame(frame_node)
 
-	if undo_redo != null:
-		undo_redo.create_action("Embed %s" % _graph_display_name(source), UndoRedo.MERGE_DISABLE, current_graph)
-		undo_redo.add_do_method(self, &"_do_load_nodes", copies)
-		undo_redo.add_do_method(self, &"_do_connect_many", new_connections)
-		undo_redo.add_do_method(self, &"_do_add_frame_node", frame_node)
-
-		undo_redo.add_undo_method(self, &"_do_remove_frame_node", frame_node)
-		undo_redo.add_undo_method(self, &"_do_disconnect_many", new_connections)
-		undo_redo.add_undo_method(self, &"_do_remove_nodes", copies)
-		undo_redo.commit_action(false)
+	_commit_undo(
+		"Embed %s" % _graph_display_name(source),
+		[[&"_do_load_nodes", copies], [&"_do_connect_many", new_connections], [&"_do_add_frame", frame_node]],
+		[[&"_do_remove_frame", frame_node], [&"_do_disconnect_many", new_connections], [&"_do_remove_nodes", copies]]
+	)
 
 	return frame
-
-## Redo half of embed_graph's frame creation: adds frame_node to the graph and creates its visual,
-## unless already present (first execution happened live, above).
-func _do_add_frame_node(frame_node: BehaviorFrame) -> void:
-	if has_node(NodePath(frame_node.resource_name)): return
-	
-	current_graph.add_node(frame_node)
-	load_frame(frame_node)
-
-## Undo half: removes frame_node and its visual (the embedded nodes themselves are removed
-## separately by _do_remove_nodes).
-func _do_remove_frame_node(frame_node: BehaviorFrame) -> void:
-	var fel := get_node_or_null(NodePath(frame_node.resource_name))
-	if fel == null: return
-	
-	current_graph.remove_node(frame_node)
-	remove_child(fel)
-	fel.queue_free()
 
 ## Creates the visual frame for [param frame_node] (already registered in [member current_graph]) and attaches the nodes it lists.
 func load_frame(frame_node: BehaviorFrame) -> BehaviorGraphFrame:
@@ -1202,61 +1097,42 @@ func _on_elements_linked_to_frame(elements: Array, frame_name: StringName) -> vo
 	var frame := get_node_or_null(NodePath(frame_name)) as BehaviorGraphFrame
 	if frame == null: return
 
-	var previous_frame_of : Dictionary = {} # element name -> old frame name ("" if none)
-	var element_names : Array[StringName] = []
+	var previous_frame_of : Dictionary = {}
+	var next_frame_of : Dictionary = {}
 	for element_name in elements:
 		var element := get_node_or_null(NodePath(element_name)) as BehaviorGraphNodeBase
 		if element == null: continue
-		
-		var old_frame := get_element_frame(element.name) as BehaviorGraphFrame
-		previous_frame_of[StringName(element.name)] = StringName(old_frame.name) if old_frame != null else &""
-		element_names.append(StringName(element.name))
+		var n := StringName(element.name)
+		var old_frame := get_element_frame(n) as BehaviorGraphFrame
+		previous_frame_of[n] = StringName(old_frame.name) if old_frame != null else &""
+		next_frame_of[n] = frame_name
 
-	if element_names.is_empty(): return
+	if next_frame_of.is_empty(): return
 
-	_link_elements_to_frame(element_names, frame_name)
+	_apply_frame_assignments(next_frame_of)
+	_commit_undo("Attach to Frame", [[&"_apply_frame_assignments", next_frame_of]], [[&"_apply_frame_assignments", previous_frame_of]])
 
-	if undo_redo != null:
-		undo_redo.create_action("Attach to Frame", UndoRedo.MERGE_DISABLE, current_graph)
-		undo_redo.add_do_method(self, &"_link_elements_to_frame", element_names, frame_name)
-		undo_redo.add_undo_method(self, &"_unlink_elements_from_frame", element_names, previous_frame_of)
-		undo_redo.commit_action(false)
-
-func _detach_element_from_frame(n: StringName, expected_frame: BehaviorGraphFrame = null) -> void:
-	var element := get_node_or_null(NodePath(n)) as GraphElement
-	if element == null:
-		return
-	var current_frame := get_element_frame(n) as BehaviorGraphFrame
-	if current_frame == null or (expected_frame != null and current_frame != expected_frame):
-		return
-	detach_graph_element_from_frame(n)
-	current_frame.untrack(element)
-
-func _attach_element_to_frame(n: StringName, frame_name: StringName) -> void:
-	if frame_name == &"":
-		return
-	var frame := get_node_or_null(NodePath(frame_name)) as BehaviorGraphFrame
-	var element := get_node_or_null(NodePath(n)) as GraphElement
-	if frame == null or element == null:
-		return
-	var current_frame := get_element_frame(n) as BehaviorGraphFrame
-	if current_frame != null and current_frame != frame:
-		detach_graph_element_from_frame(n)
-		current_frame.untrack(element)
-	attach_graph_element_to_frame(n, frame_name)
-	frame.track(element)
-
-func _link_elements_to_frame(element_names: Array[StringName], frame_name: StringName) -> void:
-	if get_node_or_null(NodePath(frame_name)) is not BehaviorGraphFrame:
-		return
-	for n in element_names:
-		_attach_element_to_frame(n, frame_name)
-	_sync_frame_attachments()
-
-func _unlink_elements_from_frame(element_names: Array[StringName], previous_frame_of: Dictionary) -> void:
-	for n in element_names:
-		_detach_element_from_frame(n)
-		_attach_element_to_frame(n, previous_frame_of[n])
+## Applies a {node_name -> target_frame_name} map (&"" detaches from the current frame).
+func _apply_frame_assignments(assignments: Dictionary) -> void:
+	for n in assignments:
+		var element := get_node_or_null(NodePath(n)) as GraphElement
+		if element == null:
+			continue
+		var target_name := StringName(assignments[n])
+		var current_frame := get_element_frame(n) as BehaviorGraphFrame
+		if target_name == &"":
+			if current_frame != null:
+				detach_graph_element_from_frame(n)
+				current_frame.untrack(element)
+			continue
+		var target_frame := get_node_or_null(NodePath(target_name)) as BehaviorGraphFrame
+		if target_frame == null:
+			continue
+		if current_frame != null and current_frame != target_frame:
+			detach_graph_element_from_frame(n)
+			current_frame.untrack(element)
+		attach_graph_element_to_frame(n, target_name)
+		target_frame.track(element)
 	_sync_frame_attachments()
 
 ## Writes the live attachments of every frame back into its [BehaviorFrame], so they get saved with the graph.
@@ -1310,103 +1186,51 @@ func create_frame_from_selection(frame_title: String = "Frame") -> BehaviorGraph
 	frame_node.position_in_graph = bounds.position - FRAME_PADDING
 	frame_node.frame_size = bounds.size + FRAME_PADDING * 2.0
 
-	# Node (by name) -> the frame it is leaving ("" if none), so undo can put it back there.
 	var previous_frame_of : Dictionary = {}
-	var node_names : Array[StringName] = []
+	var detach_map : Dictionary = {}
 	for graph_node in selected:
-		var old_frame := get_element_frame(graph_node.name) as BehaviorGraphFrame
-		var n : StringName = StringName(graph_node.name)
+		var n := StringName(graph_node.name)
+		var old_frame := get_element_frame(n) as BehaviorGraphFrame
 		previous_frame_of[n] = StringName(old_frame.name) if old_frame != null else &""
-		node_names.append(n)
+		detach_map[n] = &""
 		frame_node.attached_nodes.append(n)
 
-	_attach_frame_selection(frame_node, node_names, previous_frame_of, true)
-	var frame : BehaviorGraphFrame = get_node(NodePath(frame_name))
+	_apply_frame_assignments(detach_map)
+	var frame : BehaviorGraphFrame = _do_add_frame(frame_node)
+	_sync_frame_attachments()
+	frame.focus_title()
 
-	if undo_redo != null:
-		undo_redo.create_action("Create Frame", UndoRedo.MERGE_DISABLE, current_graph)
-		undo_redo.add_do_method(self, &"_attach_frame_selection", frame_node, node_names, previous_frame_of, false)
-		undo_redo.add_undo_method(self, &"_detach_frame_selection", frame_name, frame_node, node_names, previous_frame_of)
-		undo_redo.commit_action(false)
+	_commit_undo(
+		"Create Frame",
+		[[&"_apply_frame_assignments", detach_map], [&"_do_add_frame", frame_node], [&"_sync_frame_attachments"]],
+		[[&"_do_remove_frame", frame_node], [&"_apply_frame_assignments", previous_frame_of]]
+	)
 
 	return frame
 
-## Shared do/redo step: detaches [param node_names] from whatever frame they were previously in
-## (per [param previous_frame_of]), then creates [param frame_node]'s visual (which attaches them,
-## since load_frame reads frame_node.attached_nodes - already populated once, up front).
-func _attach_frame_selection(frame_node: BehaviorFrame, node_names: Array[StringName], previous_frame_of: Dictionary, focus_title_on_create: bool) -> void:
-	if has_node(NodePath(frame_node.resource_name)): return
-	
-	for n in node_names:
-		var old_frame : BehaviorGraphFrame = get_node_or_null(NodePath(previous_frame_of[n])) as BehaviorGraphFrame if previous_frame_of[n] != &"" else null
-		if old_frame != null:
-			_detach_element_from_frame(n, old_frame)
-	
-	current_graph.add_node(frame_node)
-	var frame := load_frame(frame_node)
-	_sync_frame_attachments()
-	if focus_title_on_create:
-		frame.focus_title()
-
-## Undo step: removes the frame and puts each node back into whatever frame (if any) it came from.
-func _detach_frame_selection(frame_name: StringName, frame_node: BehaviorFrame, node_names: Array[StringName], previous_frame_of: Dictionary) -> void:
-	var fel := get_node_or_null(NodePath(frame_name)) as BehaviorGraphFrame
-	if fel == null: return
-	
-	for element_name in get_attached_nodes_of_frame(frame_name).duplicate():
-		detach_graph_element_from_frame(element_name)
-	current_graph.remove_node(frame_node)
-	remove_child(fel)
-	fel.queue_free()
-
-	for n in node_names:
-		_attach_element_to_frame(n, previous_frame_of[n])
-	
-	_sync_frame_attachments()
-
-## Detaches every selected node from the frame it belongs to, as a single undoable action. The
-## nodes stay where they are and the frame keeps its other nodes.
+## Detaches every selected node from the frame it belongs to, as a single undoable action.
 func detach_selected_nodes_from_frame() -> void:
 	if current_graph == null: return
 	_detach_names_from_frame(_get_selected_node_names())
 
-## Detaches a single node from its frame (used by the node's own "free from frame" button).
+## Detaches a single node from its frame (used by the info panel's "Free from Frame" button).
 func detach_node_from_frame(element_name: StringName) -> void:
-	if current_graph == null:return
-	
+	if current_graph == null: return
 	_detach_names_from_frame([StringName(element_name)])
 
-## Shared by both entry points above: detaches every name in [param names] currently in a frame,
-## as a single undoable action.
 func _detach_names_from_frame(names: Array[StringName]) -> void:
-	var previous_frame_of : Dictionary = {} # element name -> old frame name
+	var previous_frame_of : Dictionary = {}
+	var detach_map : Dictionary = {}
 	for n in names:
 		var frame := get_element_frame(n) as BehaviorGraphFrame
 		if frame == null: continue
-		
 		previous_frame_of[n] = StringName(frame.name)
+		detach_map[n] = &""
 	
 	if previous_frame_of.is_empty(): return
 
-	_do_detach_names(previous_frame_of)
-
-	if undo_redo != null:
-		undo_redo.create_action("Detach From Frame", UndoRedo.MERGE_DISABLE, current_graph)
-		undo_redo.add_do_method(self, &"_do_detach_names", previous_frame_of)
-		undo_redo.add_undo_method(self, &"_do_reattach_names", previous_frame_of)
-		undo_redo.commit_action(false)
-
-func _do_detach_names(previous_frame_of: Dictionary) -> void:
-	for n in previous_frame_of:
-		var frame := get_node_or_null(NodePath(previous_frame_of[n])) as BehaviorGraphFrame
-		if frame != null:
-			_detach_element_from_frame(n, frame)
-	_sync_frame_attachments()
-
-func _do_reattach_names(previous_frame_of: Dictionary) -> void:
-	for n in previous_frame_of:
-		_attach_element_to_frame(n, previous_frame_of[n])
-	_sync_frame_attachments()
+	_apply_frame_assignments(detach_map)
+	_commit_undo("Detach From Frame", [[&"_apply_frame_assignments", detach_map]], [[&"_apply_frame_assignments", previous_frame_of]])
 
 #endregion
 
@@ -1439,11 +1263,7 @@ func _on_end_node_move() -> void:
 		moved = true
 	if not moved: return
 
-	if undo_redo != null:
-		undo_redo.create_action("Move", UndoRedo.MERGE_DISABLE, current_graph)
-		undo_redo.add_do_method(self, &"_apply_positions", end)
-		undo_redo.add_undo_method(self, &"_apply_positions", start)
-		undo_redo.commit_action(false) # the drag already moved them; this just records it
+	_commit_undo("Move", [[&"_apply_positions", end]], [[&"_apply_positions", start]])
 
 ## Applies a name -> position_offset map. Relies on position_offset_changed (already connected in
 ## BehaviorGraphNodeBase/BehaviorGraphFrame) to keep node.position_in_graph / frame.position_in_graph

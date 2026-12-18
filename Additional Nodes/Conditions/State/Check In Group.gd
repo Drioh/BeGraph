@@ -5,8 +5,8 @@ const DISPLAY_NAME : String = "Check In Group"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
 const DISPLAY_INFO : String = "Checks whether a node is in the specified group."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var group : StringName = &""
+@export var node : NodePath = NodePath("")
+@export var group : StringName = &""
 
 var _target : Node = null
 

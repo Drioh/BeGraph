@@ -148,23 +148,13 @@ func _refresh_blackboard() -> void:
 
 	_refresh_running_label(graph)
 
-	var root := blackboard_tree.get_root()
-	if root == null:
-		root = blackboard_tree.create_item()
-
 	var seen_keys : Dictionary = {}
 	for variable : BlackboardVariable in graph.blackboard:
 		if variable == null:
 			continue
 		var var_name := String(variable.name)
 		seen_keys[var_name] = true
-		var item : TreeItem = _blackboard_rows.get(var_name)
-		if item == null:
-			item = blackboard_tree.create_item(root)
-			_blackboard_rows[var_name] = item
-			item.set_text(0, var_name)
-		item.set_tooltip_text(0, type_string(typeof(variable.value)))
-		item.set_text(1, str(variable.value))
+		BG.upsert_blackboard_row(blackboard_tree, _blackboard_rows, var_name, typeof(variable.value), variable.value)
 
 	for existing_key in _blackboard_rows.keys().duplicate():
 		if not seen_keys.has(existing_key):

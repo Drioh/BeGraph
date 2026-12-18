@@ -5,9 +5,9 @@ const DISPLAY_NAME : String = "Duplicate Node"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Duplicates a node and adds it to parent or as a sibling, optionally storing the duplicate in a blackboard variable."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var parent : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var return_blackboard_key : StringName = &""
+@export var node : NodePath = NodePath("")
+@export var parent : NodePath = NodePath("")
+@export var return_blackboard_key : StringName = &""
 
 func tick(_delta: float) -> Status:
 	var source := eval(&"node", true)

@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Print String"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Prints a string to the console."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var text : String = ""
+@export var text : String = ""
 
 func tick(_delta: float) -> Status:
 	var target_text := eval(&"text")

@@ -46,8 +46,8 @@ var _current_node: BehaviorNode = null
 func _ready() -> void:
 	if inspect_code_button and not inspect_code_button.pressed.is_connected(_on_inspect_code_pressed):
 		inspect_code_button.pressed.connect(_on_inspect_code_pressed)
-	breakpoint_button.toggled.connect(_on_breakpoint_toggled)
-	mute_button.toggled.connect(_on_mute_toggled)
+	breakpoint_button.toggled.connect(_on_debug_flag_toggled.bind(&"breakpoint"))
+	mute_button.toggled.connect(_on_debug_flag_toggled.bind(&"mute"))
 	free_from_frame_button.pressed.connect(_on_free_from_frame_pressed)
 	clear()
 
@@ -131,28 +131,10 @@ func _refresh_action_buttons() -> void:
 	free_from_frame_button.visible = is_framed
 	node_actions_container.visible = breakpoint_button.visible or mute_button.visible or free_from_frame_button.visible
 
-func _on_breakpoint_toggled(pressed: bool) -> void:
-	if _current_node == null:
+func _on_debug_flag_toggled(pressed: bool, flag: StringName) -> void:
+	if _current_node == null or graph_edit == null:
 		return
-	if graph_edit != null:
-		graph_edit.set_nodes_debug_flag([_current_node], &"breakpoint", pressed)
-	else:
-		_current_node.breakpoint_enabled = pressed
-		if pressed:
-			_current_node.mute_enabled = false
-		_current_node.emit_changed()
-	_refresh_action_buttons()
-
-func _on_mute_toggled(pressed: bool) -> void:
-	if _current_node == null:
-		return
-	if graph_edit != null:
-		graph_edit.set_nodes_debug_flag([_current_node], &"mute", pressed)
-	else:
-		_current_node.mute_enabled = pressed
-		if pressed:
-			_current_node.breakpoint_enabled = false
-		_current_node.emit_changed()
+	graph_edit.set_nodes_debug_flag([_current_node], flag, pressed)
 	_refresh_action_buttons()
 
 func _on_free_from_frame_pressed() -> void:

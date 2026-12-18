@@ -5,9 +5,9 @@ const DISPLAY_NAME : String = "Set Position"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Instantly teleports a Node2D or Node3D to a target position in global or local space."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"Node2D,Node3D") var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY, PROPERTY_USAGE_NIL_IS_VARIANT) var position : Variant = null
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var global_space : bool = true
+@export_node_path("Node2D", "Node3D") var node : NodePath = NodePath("")
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT) var position : Variant = null
+@export var global_space : bool = true
 
 func tick(_delta: float) -> Status:
 	var target := eval(&"node", true)

@@ -5,9 +5,9 @@ const DISPLAY_NAME : String = "Sets Light Energy"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Fades the energy of a Light2D or Light3D node over duration seconds."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"Light2D,Light3D") var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var target_energy : float = 1.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var duration : float = 0.0
+@export_node_path("Light2D", "Light3D") var node : NodePath = NodePath("")
+@export var target_energy : float = 1.0
+@export var duration : float = 0.0
 
 var _light_node : Node = null
 var _prop_name : String = ""

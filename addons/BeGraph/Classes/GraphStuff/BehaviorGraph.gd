@@ -10,7 +10,6 @@ signal blackboard_value_changed(key: StringName, value: Variant)
 	set(v):
 		if v != null:
 			blackboard = v
-			_rebuild_blackboard_map()
 		changed.emit()
 
 @export_group("Graph Properties")
@@ -32,8 +31,6 @@ var connections : Array[Dictionary]
 ##The agent running this graph (runtime only, never serialized).
 var _agent_ref : WeakRef = weakref(null)
 
-## O(1) lookup cache mapping variable name -> BlackboardVariable instance.
-var _blackboard_map : Dictionary[StringName, BlackboardVariable] = {}
 ## O(1) runtime cache mapping absolute NodePath -> WeakRef(Node) for _resolve_node().
 var _resolved_nodes_cache : Dictionary[NodePath, WeakRef] = {}
 
@@ -124,28 +121,11 @@ func get_nodes_names_by_category(category: String) -> Array[StringName]:
 #endregion
 
 #region Blackboard Methods
-## Rebuilds [member _blackboard_map] from [member blackboard] and connects variable rename signals.
-func _rebuild_blackboard_map() -> void:
-	_blackboard_map.clear()
-	for variable in blackboard:
-		if variable == null: continue
-		if not variable.name_changed.is_connected(_on_variable_name_changed):
-			variable.name_changed.connect(_on_variable_name_changed)
-		if variable.name != &"":
-			_blackboard_map[variable.name] = variable
-
-func _on_variable_name_changed(_new_name: String) -> void:
-	_rebuild_blackboard_map()
-
 ## Returns the [BlackboardVariable] in [member blackboard] named [param key], or [code]null[/code] if none is found.
 func get_blackboard_property(key: StringName) -> BlackboardVariable:
-	var cached : BlackboardVariable = _blackboard_map.get(key, null)
-	if cached != null and cached.name == key:
-		return cached
 	for variable in blackboard:
-		if variable == null or variable.name != key: continue
-		_blackboard_map[key] = variable
-		return variable
+		if variable != null and variable.name == key:
+			return variable
 	return null
 
 func get_blackboard_value(key: StringName, default_value: Variant = null) -> Variant:
@@ -177,7 +157,6 @@ func setup_runtime(agent: Node, source_graph: BehaviorGraph = null) -> void:
 				blackboard[i] = src_var
 	set_agent(agent)
 	_resolved_nodes_cache.clear()
-	_rebuild_blackboard_map()
 
 	for node in nodes.values():
 		if node == null: continue

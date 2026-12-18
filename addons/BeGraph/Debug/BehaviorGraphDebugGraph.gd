@@ -22,22 +22,17 @@ const FADE_DURATION : float = 1.2
 ## Scene instantiated for each node's visual representation; see [BehaviorGraphDebugNode].
 const DEBUG_NODE_SCENE : PackedScene = preload("res://addons/BeGraph/Debug/BehaviorGraphDebugNode.tscn")
 
-## node name (StringName) -> number of condition rows it has, cached at build time to know how many slots to color.
-var _node_condition_count : Dictionary = {}
-
 ## node name (StringName) -> the [BehaviorGraphDebugNode] visualizing it.
 var _debug_nodes : Dictionary = {}
 ## frame name (StringName) -> the [BehaviorGraphDebugFrame] visualizing it.
 var _debug_frames : Dictionary = {}
-## node name (StringName) -> its category (String), cached at build time (needed for the idle color, since data-driven mode has no live resource to ask).
-var _node_category : Dictionary = {}
-## node category (String) -> {"bg": Color, "border": Color}, cached from [ProjectSettings].
-var _category_colors : Dictionary = {}
-## node name (StringName) -> {"status": int, "since": int (msec, on whichever clock recorded it)}. Populated either by polling (same-process mode) or by [method apply_status_delta] (data-driven mode); always compared against [method Time.get_ticks_msec] read on that same side, so the two modes never need to share a clock.
+## node name (StringName) -> {"status": int, "since": int (msec, on whichever clock recorded it), "condition": int}.
 var _node_state : Dictionary = {}
 
 ## Same-process mode only: node name (StringName) -> the live [BehaviorNode] to poll each frame. Empty in data-driven mode.
 var _live_nodes : Dictionary = {}
+## Same-process mode only: node name (StringName) -> last [member BehaviorNode.last_tick_time] whose properties were serialized.
+var _last_live_prop_tick : Dictionary = {}
 
 ## Cached connection line style from [constant BehaviorGraphLayout.GRAPH_CONNECTIONS_STYLE_SETTING].
 var _connections_style : int = BehaviorGraphLayout.ConnectionsStyle.SMOOTH
@@ -70,11 +65,9 @@ func _apply_graph_settings() -> void:
 	BehaviorGraphLayout.redraw_graph(self)
 
 func _on_project_settings_changed() -> void:
-	_category_colors.clear()
-	for key : StringName in _debug_nodes:
-		var gn : BehaviorGraphDebugNode = _debug_nodes[key]
+	for gn : BehaviorGraphDebugNode in _debug_nodes.values():
 		if is_instance_valid(gn):
-			_apply_category_color(gn, _node_category.get(key, ""))
+			_apply_category_color(gn, gn.category)
 	_apply_graph_settings()
 
 func focus_selection() -> void:
@@ -154,7 +147,8 @@ func _process(_delta: float) -> void:
 			if n.last_tick_time != -1:
 				_node_state[key] = {"status": n.last_status, "since": n.last_tick_time, "condition": n.last_ticked_condition}
 			var gn : BehaviorGraphDebugNode = _debug_nodes.get(key)
-			if gn and n.has_behavior_properties():
+			if gn and n.has_behavior_properties() and _last_live_prop_tick.get(key, -2) != n.last_tick_time:
+				_last_live_prop_tick[key] = n.last_tick_time
 				gn.update_property_values(n.serialize_properties())
 	
 	for key : StringName in _debug_nodes.keys():
@@ -174,10 +168,9 @@ func _clear() -> void:
 		child.queue_free()
 	_debug_nodes.clear()
 	_debug_frames.clear()
-	_node_category.clear()
-	_node_condition_count.clear()
 	_node_state.clear()
 	_live_nodes.clear()
+	_last_live_prop_tick.clear()
 
 ## Instantiates [constant DEBUG_NODE_SCENE] for [param info] and configures it via [method BehaviorGraphDebugNode.setup] - enough to see the graph's shape, its nodes' instructions/properties, and follow its live state.
 func _add_debug_node_from_info(info: Dictionary) -> void:
@@ -189,9 +182,7 @@ func _add_debug_node_from_info(info: Dictionary) -> void:
 	gn.setup(info)
 	gn.position_offset = info.get("position", Vector2.ZERO)
 	
-	_node_condition_count[key] = (info.get("conditions", []) as Array).size()
-	_node_category[key] = info.get("category", "")
-	_apply_category_color(gn, _node_category[key])
+	_apply_category_color(gn, gn.category)
 	_debug_nodes[key] = gn
 
 ## Instantiates [BehaviorGraphDebugFrame] for [param info], attaches enclosed nodes, and sets sequence badges.
@@ -222,28 +213,19 @@ func _add_debug_frame_from_info(info: Dictionary) -> void:
 			if step_node != null:
 				step_node.set_sequence_index(i + 1)
 
-## Reads (and caches) the background/border colors this addon already stores in [ProjectSettings] for [param category] - the same ones the editor's own [BehaviorGraphNodeBase] uses - and applies them to [param gn]'s panel/slots.
-func _apply_category_color(gn: GraphNode, category: String) -> void:
-	if not _category_colors.has(category):
-		var setting_key := "BeGraph/colors/node_colors/%s" % category
-		if ProjectSettings.has_setting("%s/background" % setting_key):
-			_category_colors[category] = {
-				"bg": ProjectSettings.get_setting("%s/background" % setting_key),
-				"border": ProjectSettings.get_setting("%s/border" % setting_key),
-			}
-		else:
-			_category_colors[category] = {"bg": DEFAULT_IDLE_COLOR, "border": DEFAULT_IDLE_COLOR}
+func _get_category_colors(category: String) -> Array[Color]:
+	var setting_key := "BeGraph/colors/node_colors/%s" % category
+	if ProjectSettings.has_setting("%s/background" % setting_key):
+		return [
+			ProjectSettings.get_setting("%s/background" % setting_key),
+			ProjectSettings.get_setting("%s/border" % setting_key),
+		]
+	return [DEFAULT_IDLE_COLOR, DEFAULT_IDLE_COLOR]
 
-	var colors : Dictionary = _category_colors[category]
-	gn.set_indexed("theme_override_styles/panel:bg_color", colors["bg"])
-	gn.set_indexed("theme_override_styles/panel_selected:bg_color", colors["bg"])
-	gn.set_indexed("theme_override_styles/titlebar:bg_color", colors["bg"])
-	gn.set_indexed("theme_override_styles/titlebar_selected:bg_color", colors["bg"])
-	gn.set_indexed("theme_override_styles/panel_selected:border_color", colors["border"])
-	gn.set_indexed("theme_override_styles/titlebar_selected:border_color", colors["border"])
-	
-	for slot in gn.get_child_count():
-		_set_slot_color(gn, slot, colors["border"])
+## Reads the background/border colors from [ProjectSettings] for [param category] and applies them to [param gn].
+func _apply_category_color(gn: GraphNode, category: String) -> void:
+	var colors : Array[Color] = _get_category_colors(category)
+	BehaviorGraphLayout.apply_node_colors(gn, colors[0], colors[1])
 
 #endregion
 
@@ -254,8 +236,8 @@ func _update_status_visual(node_name: StringName) -> void:
 	var gn : BehaviorGraphDebugNode = _debug_nodes.get(node_name)
 	if gn == null: return
 
-	var idle_color : Color = _category_colors.get(_node_category.get(node_name, ""), {}).get("border", DEFAULT_IDLE_COLOR)
-	var condition_count : int = _node_condition_count.get(node_name, 0)
+	var idle_color : Color = _get_category_colors(gn.category)[1]
+	var condition_count : int = gn.condition_count
 	var state = _node_state.get(node_name)
 
 	if state == null:

@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Check On Floor"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
 const DISPLAY_INFO : String = "Checks whether a CharacterBody2D or CharacterBody3D node is standing on the floor."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"CharacterBody2D,CharacterBody3D") var node : NodePath = NodePath("")
+@export_node_path("CharacterBody2D", "CharacterBody3D") var node : NodePath = NodePath("")
 
 var _target : Node = null
 

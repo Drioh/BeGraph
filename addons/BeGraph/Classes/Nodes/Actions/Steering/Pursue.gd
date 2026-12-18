@@ -5,11 +5,11 @@ const DISPLAY_NAME : String = "Pursue"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Predicts the target's future position based on its velocity and moves towards it."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"Node2D,Node3D") var node : NodePath = NodePath("")
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"Node2D,Node3D") var target : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var speed : float = 120.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var max_prediction : float = 1.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var target_radius : float = 15.0
+@export_node_path("Node2D", "Node3D") var node : NodePath = NodePath("")
+@export_node_path("Node2D", "Node3D") var target : NodePath = NodePath("")
+@export var speed : float = 120.0
+@export var max_prediction : float = 1.0
+@export var target_radius : float = 15.0
 
 var _node_ref : Node
 var _target_ref : Node

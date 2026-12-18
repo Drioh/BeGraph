@@ -5,8 +5,8 @@ const DISPLAY_NAME : String = "Event Entry Point"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/access_point_node_icon.svg"
 const DISPLAY_INFO : String = "Entry point of the graph that waits for {signal_name} to be emitted by {node} and then ticks its successor until it stops returning RUNNING."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var signal_name : StringName = &""
+@export var node : NodePath = NodePath("")
+@export var signal_name : StringName = &""
 
 var label : String:
 	get():

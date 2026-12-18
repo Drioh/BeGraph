@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Check Animation Tree Active"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
 const DISPLAY_INFO : String = "Checks whether an AnimationTree node is currently active."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"AnimationTree") var node : NodePath = NodePath("")
+@export_node_path("AnimationTree") var node : NodePath = NodePath("")
 
 var _target : AnimationTree = null
 

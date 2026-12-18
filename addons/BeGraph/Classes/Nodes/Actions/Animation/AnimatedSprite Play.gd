@@ -5,11 +5,11 @@ const DISPLAY_NAME : String = "AnimatedSprite Play"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Plays an animation on an AnimatedSprite2D or AnimatedSprite3D node, optionally waiting for it to finish."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY+"AnimatedSprite") var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var animation : StringName = &""
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var speed : float = 1.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var backwards : bool = false
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var wait_until_finished : bool = true
+@export_node_path("AnimatedSprite2D", "AnimatedSprite3D") var node : NodePath = NodePath("")
+@export var animation : StringName = &""
+@export var speed : float = 1.0
+@export var backwards : bool = false
+@export var wait_until_finished : bool = true
 
 var _sprite_ref : Node
 

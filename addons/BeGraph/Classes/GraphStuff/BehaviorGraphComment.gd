@@ -20,7 +20,7 @@ func _on_node_set() -> void:
 	var bg_col :Color = ProjectSettings.get_setting(comment.background_color)
 	var bd_col :Color = ProjectSettings.get_setting(comment.border_color)
 	
-	_apply_color(bg_col,bd_col)
+	BehaviorGraphLayout.apply_node_colors(self, bg_col, bd_col, false)
 	
 	var tb : HBoxContainer = get_titlebar_hbox()
 	tb.custom_maximum_size.y = -1
@@ -44,7 +44,7 @@ func _on_node_set() -> void:
 	tb.add_child(color_picker_button)
 
 	color_picker_button.get_picker().color_changed.connect(func(c: Color):
-		_apply_color(c,c.lightened(0.35))
+		BehaviorGraphLayout.apply_node_colors(self, c, c.lightened(0.35), false)
 	)
 	
 	comment.changed.connect(_sync_from_node, CONNECT_DEFERRED)
@@ -64,12 +64,6 @@ func _sync_from_node() -> void:
 
 	if color_picker_button.color != bg_col:
 		color_picker_button.color = bg_col
-		_apply_color(bg_col,bg_col.lightened(0.35))
+		BehaviorGraphLayout.apply_node_colors(self, bg_col, bg_col.lightened(0.35), false)
 
-func _apply_color(bg: Color, bd:Color) -> void:
-	set_indexed("theme_override_styles/panel:bg_color", bg)
-	set_indexed("theme_override_styles/titlebar:bg_color", bg)
-	set_indexed("theme_override_styles/panel_selected:bg_color", bg)
-	set_indexed("theme_override_styles/panel_selected:border_color", bd)
-	set_indexed("theme_override_styles/titlebar_selected:bg_color", bg)
-	set_indexed("theme_override_styles/titlebar_selected:border_color", bd)
+

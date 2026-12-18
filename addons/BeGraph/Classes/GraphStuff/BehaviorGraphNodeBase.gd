@@ -37,18 +37,9 @@ func _on_node_set() -> void:
 
 ## Applies the background/border/titlebar colors saved in [ProjectSettings] under [param category] ... to the panel, titlebar and every slot.
 func set_node_color(category: String) -> void:
-	var background_color: Color = ProjectSettings.get_setting("%s/background" % category)
-	var selection_color: Color = ProjectSettings.get_setting("%s/border" % category)
-	set_indexed("theme_override_styles/panel:bg_color", background_color)
-	set_indexed("theme_override_styles/panel_selected:bg_color", background_color)
-	set_indexed("theme_override_styles/titlebar:bg_color", background_color)
-	set_indexed("theme_override_styles/titlebar_selected:bg_color", background_color)
-
-	set_indexed("theme_override_styles/panel_selected:border_color", selection_color)
-	set_indexed("theme_override_styles/titlebar_selected:border_color", selection_color)
-	for slot in get_child_count():
-		set("slot/%s/left_color" % slot, selection_color)
-		set("slot/%s/right_color" % slot, selection_color)
+	var background_color : Color = ProjectSettings.get_setting("%s/background" % category)
+	var selection_color : Color = ProjectSettings.get_setting("%s/border" % category)
+	BehaviorGraphLayout.apply_node_colors(self, background_color, selection_color)
 
 ## Refreshes lightweight Mute (reduced opacity) and Breakpoint (red border + top-right dot) indicators on this visual node.
 func refresh_debug_visual() -> void:

@@ -5,11 +5,11 @@ const DISPLAY_NAME : String = "Flee"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Moves a node directly away from a threat position or target node until reaching safe distance or duration."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"Node2D,Node3D") var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY, PROPERTY_USAGE_NIL_IS_VARIANT) var threat : Variant = null
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var speed : float = 150.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var safe_distance : float = 300.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var duration : float = 0.0
+@export_node_path("Node2D", "Node3D") var node : NodePath = NodePath("")
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT) var threat : Variant = null
+@export var speed : float = 150.0
+@export var safe_distance : float = 300.0
+@export var duration : float = 0.0
 
 var _node_ref : Node
 var _threat_ref : Node

@@ -5,8 +5,8 @@ const DISPLAY_NAME : String = "Wait For One Shot To Finish"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Waits until a one-shot node in an AnimationTree finishes execution."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+ "AnimationTree") var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var one_shot : StringName = &""
+@export_node_path("AnimationTree") var node : NodePath = NodePath("")
+@export var one_shot : StringName = &""
 
 var _tree_ref : AnimationTree
 

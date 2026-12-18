@@ -10,25 +10,27 @@ const SESSION_TAB_SCENE : PackedScene = preload("res://addons/BeGraph/Debug/Beha
 ## session_id -> [code]{"tab": BehaviorGraphDebuggerSessionTab, "agents": Array[String], "graphs": Dictionary, "blackboard": Dictionary, "current_agent": String}[/code]; see [method _setup_session].
 var _sessions : Dictionary = {}
 
-var _handlers : Dictionary[String, Callable] = {}
-
 ## Returning [code]true[/code] here is what makes the debugger route every [code]"begraph:*"[/code] message to [method _capture].
 func _has_capture(prefix: String) -> bool:
 	return prefix == BG.Protocol.PREFIX
 
-func _init() -> void:
-	_handlers = {
-		BG.Protocol.GRAPH: _on_graph_message,
-		BG.Protocol.STATUS: _on_status_message,
-		BG.Protocol.PROPERTIES: _on_properties_message,
-		BG.Protocol.BLACKBOARD: _on_blackboard_message,
-		BG.Protocol.REMOVED: _on_removed_message,
-	}
-
 func _capture(message: String, data: Array, session_id: int) -> bool:
-	if not _sessions.has(session_id) or not _handlers.has(message):
+	if not _sessions.has(session_id):
 		return false
-	_handlers[message].callv([_sessions[session_id]] + data)
+	var s : Dictionary = _sessions[session_id]
+	match message:
+		BG.Protocol.GRAPH:
+			_on_graph_message(s, data[0], data[1], data[2], data[3], data[4], data[5] if data.size() > 5 else [])
+		BG.Protocol.STATUS:
+			_on_status_message(s, data[0], data[1])
+		BG.Protocol.PROPERTIES:
+			_on_properties_message(s, data[0], data[1])
+		BG.Protocol.BLACKBOARD:
+			_on_blackboard_message(s, data[0], data[1])
+		BG.Protocol.REMOVED:
+			_on_removed_message(s, data[0])
+		_:
+			return false
 	return true
 
 ## Called once for every running game session (and again for each new one): instantiates [constant SESSION_TAB_SCENE] and registers it via [method EditorDebuggerSession.add_session_tab].

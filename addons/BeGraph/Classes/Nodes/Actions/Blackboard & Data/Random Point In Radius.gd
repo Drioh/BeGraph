@@ -5,9 +5,9 @@ const DISPLAY_NAME : String = "Random Point In Radius"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Generates a random point within a radius around target node or origin and stores it in a blackboard variable."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"Node2D,Node3D") var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var radius : float = 200.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var blackboard_key : StringName = &""
+@export_node_path("Node2D", "Node3D") var node : NodePath = NodePath("")
+@export var radius : float = 200.0
+@export var blackboard_key : StringName = &""
 
 func tick(_delta: float) -> Status:
 	var key : StringName = eval(&"blackboard_key")

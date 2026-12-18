@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Free All Children"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Calls queue_free() on all children of a target node."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node : NodePath = NodePath("")
+@export var node : NodePath = NodePath("")
 
 func tick(_delta: float) -> Status:
 	var target := eval(&"node", true)

@@ -5,11 +5,11 @@ const DISPLAY_NAME : String = "Arrive"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Moves a node towards a target position or node and smoothly slows down within the arrival radius."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"Node2D,Node3D") var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY, PROPERTY_USAGE_NIL_IS_VARIANT) var target : Variant = null
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var max_speed : float = 200.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var slow_radius : float = 100.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var target_radius : float = 10.0
+@export_node_path("Node2D", "Node3D") var node : NodePath = NodePath("")
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT) var target : Variant = null
+@export var max_speed : float = 200.0
+@export var slow_radius : float = 100.0
+@export var target_radius : float = 10.0
 
 var _node_ref : Node
 var _target_ref : Node

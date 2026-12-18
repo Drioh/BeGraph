@@ -5,10 +5,10 @@ const DISPLAY_NAME : String = "Call Method"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Calls a method on target node and optionally stores its return value in a blackboard variable."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var method : StringName = &""
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var arguments : Array = []
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var return_blackboard_key : StringName = &""
+@export var node : NodePath = NodePath("")
+@export var method : StringName = &""
+@export var arguments : Array = []
+@export var return_blackboard_key : StringName = &""
 
 func tick(_delta: float) -> Status:
 	var target := eval(&"node", true)

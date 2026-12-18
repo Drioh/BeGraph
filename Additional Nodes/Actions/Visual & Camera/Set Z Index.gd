@@ -7,9 +7,9 @@ const DISPLAY_INFO : String = "Sets or offsets the z_index of a CanvasItem node.
 
 enum Mode { SET, ADD }
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"CanvasItem" ) var node : NodePath = NodePath("")
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+"Set,Add" ) var mode : Mode = Mode.SET
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var z_index : int = 0
+@export_node_path("CanvasItem") var node : NodePath = NodePath("")
+@export var mode : Mode = Mode.SET
+@export var z_index : int = 0
 
 func tick(_delta: float) -> Status:
 	var target :CanvasItem= eval(&"node", true) as CanvasItem

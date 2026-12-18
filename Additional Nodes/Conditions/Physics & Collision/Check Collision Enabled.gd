@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Check Collision Enabled"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
 const DISPLAY_INFO : String = "Checks whether a collision shape or polygon node is enabled (not disabled)."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"CollisionShape2D,CollisionShape3D,CollisionPolygon2D,CollisionPolygon3D") var node : NodePath = NodePath("")
+@export_node_path("CollisionShape2D", "CollisionShape3D", "CollisionPolygon2D", "CollisionPolygon3D") var node : NodePath = NodePath("")
 
 var _target : Node = null
 

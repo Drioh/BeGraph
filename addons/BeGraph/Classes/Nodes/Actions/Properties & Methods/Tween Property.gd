@@ -5,10 +5,10 @@ const DISPLAY_NAME : String = "Tween Property"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Interpolates a property on a target node to a new value over duration seconds using a Tween."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var property : String = ""
-@export_custom(BG.HINT_NONE, BG.PROPERTY, PROPERTY_USAGE_NIL_IS_VARIANT) var target_value : Variant = null
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var duration : float = 1.0
+@export var node : NodePath = NodePath("")
+@export var property : String = ""
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT) var target_value : Variant = null
+@export var duration : float = 1.0
 
 var _tween : Tween = null
 

@@ -5,8 +5,8 @@ const DISPLAY_NAME : String = "Set Texture"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Loads and assigns a texture to a target node's texture or icon property."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node : NodePath = NodePath("")
-@export_custom(PROPERTY_HINT_FILE, BG.PROPERTY+"*.png,*.jpg,*.jpeg,*.webp,*.svg,*.tres,*.res") var texture_path : String = ""
+@export var node : NodePath = NodePath("")
+@export_file("*.png", "*.jpg", "*.jpeg", "*.webp", "*.svg", "*.tres", "*.res") var texture_path : String = ""
 
 func tick(_delta: float) -> Status:
 	var target :Node= eval(&"node", true)

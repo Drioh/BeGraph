@@ -5,9 +5,9 @@ const DISPLAY_NAME : String = "Call Group"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Calls a method with arguments on all members of a group in the SceneTree."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var group : StringName = &""
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var method : StringName = &""
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var arguments : Array = []
+@export var group : StringName = &""
+@export var method : StringName = &""
+@export var arguments : Array = []
 
 func tick(_delta: float) -> Status:
 	var agent := get_agent()

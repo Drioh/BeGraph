@@ -8,21 +8,12 @@ class_name BehaviorGraphDebugBridge
 
 const RUNTIME_OVERLAY_SCENE : PackedScene = preload("res://addons/BeGraph/Debug/BehaviorGraphRuntimeOverlay.tscn")
 
-## agent path (String) -> true once its graph structure has been sent this session.
-var _announced : Dictionary = {}
-## agent path (String) -> {node name (StringName): last-broadcast BehaviorNode.last_tick_time}, used to detect which nodes ticked since the previous broadcast.
-var _last_sent_tick_time : Dictionary = {}
-## agent path (String) -> {node name (StringName): last-broadcast behavior-properties Array (see [method _serialize_properties])}, used to detect which nodes' property values changed since the previous broadcast.
-var _last_sent_properties : Dictionary = {}
-## agent path (String) -> {variable name (StringName): [type:int, value]}, used to detect which blackboard entries changed since the previous broadcast.
-var _last_sent_blackboard : Dictionary = {}
+## agent path (String) -> {"tick_times": Dictionary, "props": Dictionary, "bb": Dictionary} once announced.
+var _agent_state : Dictionary[String, Dictionary] = {}
 
 func _ready() -> void:
 	_maybe_add_runtime_overlay()
 	if not EngineDebugger.is_active():
-		# No debugger attached (e.g. a normal exported build) - nothing to stream, and no point
-		# paying the cost of scanning agents every frame.
-		set_process(false)
 		return
 
 	var timer := Timer.new()
@@ -48,25 +39,25 @@ func _broadcast() -> void:
 		var path : String = String(agent.get_path())
 		seen_paths[path] = true
 
-		if not _announced.has(path):
-			var graph_name : String = agent.get_debug_graph_info()["path"] if agent.get_debug_graph_info()["path"] != "" else agent.get_debug_graph_info()["name"]
-			_send_graph_structure(path, graph,graph_name)
-			_announced[path] = true
-			_last_sent_tick_time[path] = {}
-			_last_sent_properties[path] = {}
-			_last_sent_blackboard[path] = _blackboard_snapshot(graph)
+		if not _agent_state.has(path):
+			var info : Dictionary = agent.get_debug_graph_info()
+			var graph_name : String = String(info["path"]) if String(info["path"]) != "" else String(info["name"])
+			_send_graph_structure(path, graph, graph_name)
+			_agent_state[path] = {
+				"tick_times": {},
+				"props": {},
+				"bb": _blackboard_snapshot(graph),
+			}
 
-		_send_status_delta(path, graph)
-		_send_properties_delta(path, graph)
-		_send_blackboard_delta(path, graph)
+		var state : Dictionary = _agent_state[path]
+		_send_status_delta(path, graph, state["tick_times"])
+		_send_properties_delta(path, graph, state["props"])
+		state["bb"] = _send_blackboard_delta(path, graph, state["bb"])
 
-	for path in _announced.keys().duplicate():
+	for path in _agent_state.keys().duplicate():
 		if not seen_paths.has(path):
 			EngineDebugger.send_message(BG.Protocol.REMOVED, [path])
-			_announced.erase(path)
-			_last_sent_tick_time.erase(path)
-			_last_sent_properties.erase(path)
-			_last_sent_blackboard.erase(path)
+			_agent_state.erase(path)
 
 ## Sends [param graph]'s full structure (once per agent): every node's name/category/display name/input-output flags/graph position/condition texts/instruction/behavior properties, the connection list, and the full blackboard snapshot. Matches the dictionary shape [method BehaviorGraphDebugView._add_debug_node_from_info] expects.
 func _send_graph_structure(path: String, graph: BehaviorGraph, graph_name : String) -> void:
@@ -81,8 +72,7 @@ func _send_graph_structure(path: String, graph: BehaviorGraph, graph_name : Stri
 		[path, nodes_data, connections_data, _blackboard_snapshot(graph), graph_name, frames_data])
 
 ## Sends only the nodes whose [member BehaviorNode.last_tick_time] changed since the previous broadcast for this agent, as [code][node_name:String, status:int][/code] pairs. Sends nothing at all if no node ticked since last time.
-func _send_status_delta(path: String, graph: BehaviorGraph) -> void:
-	var last : Dictionary = _last_sent_tick_time[path]
+func _send_status_delta(path: String, graph: BehaviorGraph, last: Dictionary) -> void:
 	var deltas : Array = []
 	for node in graph.nodes.values():
 		if node.last_tick_time == -1:
@@ -96,8 +86,7 @@ func _send_status_delta(path: String, graph: BehaviorGraph) -> void:
 		EngineDebugger.send_message(BG.Protocol.STATUS, [path, deltas])
 
 ## Sends only the nodes whose current behavior-property values differ from the previous broadcast for this agent, as [code][node_name:String, properties:Array][/code] pairs - [param properties] has the shape built by [method _serialize_properties]. Covers both a node ticking with new values and a node's blackboard-bound property changing because some other node wrote to that blackboard entry.
-func _send_properties_delta(path: String, graph: BehaviorGraph) -> void:
-	var last : Dictionary = _last_sent_properties[path]
+func _send_properties_delta(path: String, graph: BehaviorGraph, last: Dictionary) -> void:
 	var deltas : Array = []
 	for node : BehaviorNode in graph.nodes.values():
 		if node._blackboard_bindings.is_empty():
@@ -111,16 +100,15 @@ func _send_properties_delta(path: String, graph: BehaviorGraph) -> void:
 		EngineDebugger.send_message(BG.Protocol.PROPERTIES, [path, deltas])
 
 ## Sends only the blackboard entries whose value changed since the previous broadcast for this agent, as [code][name:String, type:int, value][/code] triples.
-func _send_blackboard_delta(path: String, graph: BehaviorGraph) -> void:
-	var last : Dictionary = _last_sent_blackboard[path]
+func _send_blackboard_delta(path: String, graph: BehaviorGraph, last: Dictionary) -> Dictionary:
 	var current : Dictionary = _blackboard_snapshot(graph)
 	var deltas : Array = []
 	for key in current:
 		if last.get(key) != current[key]:
 			deltas.append([key, current[key][0], current[key][1]])
-	_last_sent_blackboard[path] = current
 	if deltas.size() > 0:
 		EngineDebugger.send_message(BG.Protocol.BLACKBOARD, [path, deltas])
+	return current
 
 ## Builds a [code]{variable name (StringName): [type:int, value]}[/code] snapshot of [param graph]'s blackboard, used to seed [member _last_sent_blackboard] right after the full structure (with its own, independently-built blackboard array) has been sent, so the next delta only reports genuinely new changes.
 func _blackboard_snapshot(graph: BehaviorGraph) -> Dictionary:

@@ -7,10 +7,10 @@ const DISPLAY_INFO : String = "Sets a string property by name on {node}: Replace
 
 enum Mode { REPLACE, APPEND }
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var property : String = "text"
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+"Replace,Append") var mode : Mode = Mode.REPLACE
-@export_custom(BG.HINT_NONE, BG.PROPERTY, PROPERTY_USAGE_NIL_IS_VARIANT) var value : Variant = null
+@export var node : NodePath = NodePath("")
+@export var property : String = "text"
+@export var mode : Mode = Mode.REPLACE
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT) var value : Variant = null
 
 func tick(_delta: float) -> Status:
 	var target := eval(&"node", true)

@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Detect Areas In Area"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
 const DISPLAY_INFO : String = "Checks whether any areas are currently overlapping an Area2D or Area3D node."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY+"Area2D,Area3D") var area : NodePath = NodePath("")
+@export_node_path("Area2D", "Area3D") var area : NodePath = NodePath("")
 
 var _area : Node = null
 

@@ -62,6 +62,18 @@ static func redraw_graph(graph_edit: GraphEdit) -> void:
 		elif child is CanvasItem and child is not GraphElement:
 			child.queue_redraw()
 
+static func apply_node_colors(gn: GraphNode, bg: Color, border: Color, include_slots: bool = true) -> void:
+	gn.set_indexed("theme_override_styles/panel:bg_color", bg)
+	gn.set_indexed("theme_override_styles/panel_selected:bg_color", bg)
+	gn.set_indexed("theme_override_styles/titlebar:bg_color", bg)
+	gn.set_indexed("theme_override_styles/titlebar_selected:bg_color", bg)
+	gn.set_indexed("theme_override_styles/panel_selected:border_color", border)
+	gn.set_indexed("theme_override_styles/titlebar_selected:border_color", border)
+	if include_slots:
+		for slot in gn.get_child_count():
+			gn.set("slot/%s/left_color" % slot, border)
+			gn.set("slot/%s/right_color" % slot, border)
+
 #endregion
 
 #region Ports

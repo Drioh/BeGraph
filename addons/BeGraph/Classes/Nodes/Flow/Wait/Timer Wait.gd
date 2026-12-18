@@ -5,8 +5,8 @@ const DISPLAY_NAME : String = "Timer Wait"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Starts an existing Timer node and waits until it times out."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY+"Timer") var timer : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var wait_time : float = 1.0
+@export_node_path("Timer") var timer : NodePath = NodePath("")
+@export var wait_time : float = 1.0
 
 var _timer_ref : Timer
 var _fired : bool = false

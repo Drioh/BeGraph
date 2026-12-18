@@ -7,8 +7,8 @@ const DISPLAY_INFO : String = "Sets the active state of an AnimationTree (On, Of
 
 enum Mode { ON, OFF, TOGGLE }
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"AnimationTree") var node : NodePath = NodePath("")
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+"On,Off,Toggle") var mode : Mode = Mode.ON
+@export_node_path("AnimationTree") var node : NodePath = NodePath("")
+@export var mode : Mode = Mode.ON
 
 func tick(_delta: float) -> Status:
 	var target := eval(&"node", true) as AnimationTree

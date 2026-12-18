@@ -5,8 +5,8 @@ const DISPLAY_NAME : String = "Remove From Group"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Removes a target node from a specified group."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var group : StringName = &""
+@export var node : NodePath = NodePath("")
+@export var group : StringName = &""
 
 func tick(_delta: float) -> Status:
 	var target := eval(&"node", true)

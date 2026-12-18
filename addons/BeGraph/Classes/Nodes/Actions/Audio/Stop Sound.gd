@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Stop Sound"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Stops playback on an audio player node."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"AudioStreamPlayer,AudioStreamPlayer2D,AudioStreamPlayer3D") var node : NodePath = NodePath("")
+@export_node_path("AudioStreamPlayer", "AudioStreamPlayer2D", "AudioStreamPlayer3D") var node : NodePath = NodePath("")
 
 func tick(_delta: float) -> Status:
 	var target := eval(&"node", true)

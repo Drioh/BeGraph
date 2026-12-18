@@ -7,9 +7,9 @@ const DISPLAY_INFO : String = "Smoothly zooms a Camera2D (via zoom) or Camera3D 
 
 const BASE_FOV_META : StringName = &"begraph_base_fov"
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"Camera2D,Camera3D") var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var zoom : float = 2.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var duration : float = 0.5
+@export_node_path("Camera2D", "Camera3D") var node : NodePath = NodePath("")
+@export var zoom : float = 2.0
+@export var duration : float = 0.5
 
 var _tween : Tween = null
 

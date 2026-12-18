@@ -49,26 +49,10 @@ const SETTINGS : Dictionary[String,Variant]={
 	"BeGraph/graph_settings/graph_orientation": 0,
 }
 
-const LEGACY_HOTKEY_MIGRATIONS : Dictionary[String, String] = {
-	"BeGraph/general_settings/runtime_debug_overlay_toggle_key": "BeGraph/hotkeys/runtime_debug_overlay_toggle_key",
-	"BeGraph/general_settings/focus_graph_key": "BeGraph/hotkeys/focus_graph_key",
-	"BeGraph/general_settings/toggle_mute_key": "BeGraph/hotkeys/toggle_mute_key",
-	"BeGraph/general_settings/toggle_breakpoint_key": "BeGraph/hotkeys/toggle_breakpoint_key",
-}
-
-const SETTING_HINTS : Dictionary = {
-	"BeGraph/graph_settings/graph_grid_style": {
-		"hint": PROPERTY_HINT_ENUM,
-		"hint_string": "No Grid,Lines,Dots",
-	},
-	"BeGraph/graph_settings/graph_connections_style": {
-		"hint": PROPERTY_HINT_ENUM,
-		"hint_string": "Smooth,Sharp",
-	},
-	"BeGraph/graph_settings/graph_orientation": {
-		"hint": PROPERTY_HINT_ENUM,
-		"hint_string": "Vertical,Horizontal",
-	},
+const ENUM_SETTING_HINTS : Dictionary[String, String] = {
+	"BeGraph/graph_settings/graph_grid_style": "No Grid,Lines,Dots",
+	"BeGraph/graph_settings/graph_connections_style": "Smooth,Sharp",
+	"BeGraph/graph_settings/graph_orientation": "Vertical,Horizontal",
 }
 
 const NODE_COLORS_PREFIX :String= "BeGraph/colors/node_colors"
@@ -302,20 +286,13 @@ func _save_graph_to(graph: Resource, path: String) -> bool:
 ## Writes every [ProjectSettings] entry owned by this addon: the node-scripts path, the null-variable color, the custom-categories list, the blackboard drag/drop colors, and the background/border colors for every base and custom node category. [br]
 ## Clears settings in the process if [param remove_all] is [code]true[/code]).
 func _sync_settings() -> void:
-	for old_key : String in LEGACY_HOTKEY_MIGRATIONS:
-		if ProjectSettings.has_setting(old_key):
-			var new_key : String = LEGACY_HOTKEY_MIGRATIONS[old_key]
-			if not ProjectSettings.has_setting(new_key):
-				ProjectSettings.set_setting(new_key, ProjectSettings.get_setting(old_key))
-			ProjectSettings.clear(old_key)
-
 	for key in SETTINGS:
-		var hint_info : Dictionary = SETTING_HINTS.get(key, {})
+		var has_enum : bool = ENUM_SETTING_HINTS.has(key)
 		_write_setting(
 			key,
 			SETTINGS[key],
-			hint_info.get("hint", PROPERTY_HINT_NONE),
-			hint_info.get("hint_string", "")
+			PROPERTY_HINT_ENUM if has_enum else PROPERTY_HINT_NONE,
+			ENUM_SETTING_HINTS[key] if has_enum else ""
 		)
 	
 	for key in ProjectSettings.get_setting("BeGraph/general_settings/custom_categories"):

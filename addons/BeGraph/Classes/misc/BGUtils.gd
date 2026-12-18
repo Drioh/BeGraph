@@ -1,16 +1,5 @@
 class_name BG extends Node
 
-#@export_custom(BG.HINT_ENUM,BG.ENUMERATOR + "enumerator_name") var var_name : enumerator_name = 0
-#@export_custom(BG.HINT_ENUM,BG.PROPERTY + "val_1,val_2,...,val_n") var var_name : enumerator_name = 0
-#@export_custom(BG.HINT_ENUM,BG.PROPERTY + "val_1,val_2,...,val_n") var var_name : int = 0
-const HINT_NONE : PropertyHint = PROPERTY_HINT_NONE
-const HINT_ENUM : PropertyHint = PROPERTY_HINT_ENUM
-const HINT_MULTILINE_TEXT : PropertyHint = PROPERTY_HINT_MULTILINE_TEXT
-
-const PROPERTY : String = "BeGraph:property:"
-const ENUMERATOR : String = "BeGraph:enumerator:"
-const CONDITION : String = "BeGraph:condition:"
-
 const OBP : String = "overridable_blackboard_properties"
 
 ## Messages exchanged via EngineDebugger between game (Bridge) and editor (Plugin).
@@ -44,12 +33,13 @@ static func resolve_keycode_setting(setting_path: String, default_name: String, 
 		return fallback
 	return code
 
-## Configures a two-column Name/Value blackboard [Tree] and optionally wires a show/hide [Button] to its container [Control].
-static func setup_blackboard_panel(tree: Tree, toggle: Button = null, panel: Control = null) -> void:
+## Configures a two-column [Tree] and optionally wires a show/hide [Button] to its container [Control].
+static func setup_blackboard_panel(tree: Tree, toggle: Button = null, panel: Control = null, key_title: String = "Name") -> void:
+	tree.clear()
 	tree.columns = 2
 	tree.hide_root = true
 	tree.column_titles_visible = true
-	tree.set_column_title(0, "Name")
+	tree.set_column_title(0, key_title)
 	tree.set_column_title(1, "Value")
 	tree.set_column_expand(0, true)
 	tree.set_column_expand(1, true)
@@ -63,6 +53,22 @@ static func setup_blackboard_panel(tree: Tree, toggle: Button = null, panel: Con
 			toggle.text = "Hide Blackboard" if pressed else "Show Blackboard"
 		)
 		panel.visible = toggle.button_pressed
+
+## Creates or updates a single row in-place inside a two-column blackboard [Tree] tracked by [param rows].
+static func upsert_blackboard_row(tree: Tree, rows: Dictionary, var_name: String, type: int, value: Variant, icon: Texture2D = null) -> TreeItem:
+	var root := tree.get_root()
+	if root == null:
+		root = tree.create_item()
+	var item : TreeItem = rows.get(var_name)
+	if item == null:
+		item = tree.create_item(root)
+		rows[var_name] = item
+		item.set_text(0, var_name)
+	if icon != null:
+		item.set_icon(0, icon)
+	item.set_tooltip_text(0, type_string(type))
+	item.set_text(1, str(value))
+	return item
 
 static func format_decorator_summary(decorator: Dictionary, prefix: String = "Decorator: ") -> String:
 	match String(decorator.get("type", "none")):

@@ -37,6 +37,8 @@ var sequence_badge_label: Label = null
 
 var _allows_multiple_outputs: bool = false
 var _has_conditions: bool = false
+var category: String = ""
+var condition_count: int = 0
 
 func _ready() -> void:
 	sequence_badge_label = Label.new()
@@ -100,6 +102,8 @@ func setup(info: Dictionary) -> void:
 
 	set_slot_enabled_left(0, info.get("input", false))
 	var conditions: Array = info.get("conditions", [])
+	category = String(info.get("category", ""))
+	condition_count = conditions.size()
 	_allows_multiple_outputs = bool(info.get("allows_multiple_outputs", false))
 	_has_conditions = not conditions.is_empty()
 	set_slot_enabled_right(0, info.get("output", false) and conditions.is_empty())
@@ -129,41 +133,36 @@ func _set_decorator_info(decorator: Dictionary) -> void:
 
 ## Rebuilds [member properties_container] from scratch using [param properties] (an Array of [code]{"name","value","blackboard_key"}[/code] dictionaries).
 func _build_properties(properties: Array) -> void:
-	properties_tree.clear()
-	properties_tree.column_titles_visible = true
-	properties_tree.set_column_title(0, "Key")
-	properties_tree.set_column_title(1, "Value")
-	properties_tree.set_column_expand(0, true)
-	properties_tree.set_column_expand(1, true)
-	properties_tree.set_column_expand_ratio(0,1)
-	properties_tree.set_column_expand_ratio(1,3)
-	properties_tree.set_column_custom_minimum_width(0, 28)
-	properties_tree.create_item()
+	BG.setup_blackboard_panel(properties_tree, null, null, "Key")
 	properties_tree.hide()
 	for property in properties:
 		_add_property_row(property)
 	
-## Appends one row for [param property] to [member properties_container]: a link icon (visible only when the property is bound to a blackboard entry), its name, and its current value.
+## Appends one row for [param property] to [member properties_tree]: a link icon (when bound to a blackboard entry), its name, and its current value.
 func _add_property_row(property: Dictionary) -> void:
-	var linked: bool = String(property.get("blackboard_key", "")) != ""
 	var item : TreeItem = properties_tree.create_item(properties_tree.get_root())
 	item.set_text(0, property["name"])
 	if Engine.is_editor_hint():
 		item.set_icon(0, EditorInterface.get_editor_theme().get_icon(type_string(property["type"]), "EditorIcons"))
-
-	if !linked:
-		item.set_text(1, str(property.get("value")))
-	else:
-		item.set_text(1, property["blackboard_key"])
-		item.set_tooltip_text(1, "Bound to blackboard variable \"%s\"\nCurrent value: %s" % [property["blackboard_key"], str(property.get("value"))])
-		item.set_icon(1, LINKED_ICON)
+	_write_property_value(item, property)
 	reset_size.call_deferred()
+
+func _write_property_value(item: TreeItem, property: Dictionary) -> void:
+	var bb_key : String = String(property.get("blackboard_key", ""))
+	if bb_key != "":
+		item.set_text(1, bb_key)
+		item.set_tooltip_text(1, "Bound to blackboard variable \"%s\"\nCurrent value: %s" % [bb_key, str(property.get("value"))])
+		item.set_icon(1, LINKED_ICON)
+	else:
+		item.set_text(1, str(property.get("value")))
+		item.set_tooltip_text(1, "")
+		item.set_icon(1, null)
 
 ## Sets [member status_label]'s text (color is handled separately by [BehaviorGraphDebugView], via this node's slot colors).
 func update_status_text(text: String) -> void:
 	status_label.text = text
 
-## Refreshes only the displayed values (not the link icon/name) of an already-built properties list, in the same order [method setup] built them in. Used whenever fresher values come in (a node ticking, or a blackboard entry it reads from changing) without rebuilding the whole row set.
+## Refreshes only the displayed values (not the link icon/name) of an already-built properties list, in the same order [method setup] built them in.
 func update_property_values(properties: Array) -> void:
 	var root := properties_tree.get_root()
 	if root == null:
@@ -172,12 +171,5 @@ func update_property_values(properties: Array) -> void:
 	for i in properties.size():
 		if item == null:
 			break
-		if String(properties[i].get("blackboard_key", "")) != "":
-			item.set_text(1, properties[i]["blackboard_key"])
-			item.set_tooltip_text(1, "Bound to blackboard variable \"%s\"\nCurrent value: %s" % [properties[i]["blackboard_key"], str(properties[i].get("value"))])
-			item.set_icon(1, LINKED_ICON)
-		else:
-			item.set_text(1, str(properties[i].get("value")))
-			item.set_tooltip_text(1, "")
-			item.set_icon(1, null)
+		_write_property_value(item, properties[i])
 		item = item.get_next()

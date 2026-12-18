@@ -7,11 +7,11 @@ const DISPLAY_INFO : String = "Generates a random float, int, or picks an elemen
 
 enum Mode { FLOAT_RANGE, INT_RANGE, PICK_FROM_ARRAY }
 
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+"Float Range,Int Range,Pick From Array") var mode : Mode = Mode.FLOAT_RANGE
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var min_value : float = 0.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var max_value : float = 1.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var options : Array = []
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var blackboard_key : StringName = &""
+@export var mode : Mode = Mode.FLOAT_RANGE
+@export var min_value : float = 0.0
+@export var max_value : float = 1.0
+@export var options : Array = []
+@export var blackboard_key : StringName = &""
 
 func tick(_delta: float) -> Status:
 	var key : StringName = eval(&"blackboard_key")

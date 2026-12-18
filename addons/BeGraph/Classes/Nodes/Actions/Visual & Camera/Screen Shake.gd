@@ -5,9 +5,9 @@ const DISPLAY_NAME : String = "Screen Shake"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Applies a screen shake effect to a Camera2D or Camera3D node for the given duration."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"Camera2D,Camera3D") var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var strength : float = 10.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var duration : float = 0.3
+@export_node_path("Camera2D", "Camera3D") var node : NodePath = NodePath("")
+@export var strength : float = 10.0
+@export var duration : float = 0.3
 
 var _camera : Node = null
 var _tween : Tween = null

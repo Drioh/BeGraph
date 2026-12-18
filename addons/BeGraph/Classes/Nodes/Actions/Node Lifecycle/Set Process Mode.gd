@@ -5,8 +5,8 @@ const DISPLAY_NAME : String = "Set Process Mode"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Sets the Node.ProcessMode of a target node (Inherit, Pausable, When Paused, Always, Disabled)."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var node : NodePath = NodePath("")
-@export_custom(PROPERTY_HINT_ENUM, BG.PROPERTY+"Inherit,Pausable,When Paused,Always,Disabled") var mode : int = 0
+@export var node : NodePath = NodePath("")
+@export_enum("Inherit", "Pausable", "When Paused", "Always", "Disabled") var mode : int = 0
 
 func tick(_delta: float) -> Status:
 	var target := eval(&"node", true)

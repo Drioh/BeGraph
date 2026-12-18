@@ -5,9 +5,9 @@ const DISPLAY_NAME : String = "Instantiate Scene"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Instantiates a PackedScene and adds it to parent, optionally storing the instance in a blackboard variable."
 
-@export_custom(PROPERTY_HINT_FILE, BG.PROPERTY+"*.tscn,*.scn") var scene_path : String = ""
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var parent : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var return_blackboard_key : StringName = &""
+@export_file("*.tscn", "*.scn") var scene_path : String = ""
+@export var parent : NodePath = NodePath("")
+@export var return_blackboard_key : StringName = &""
 
 func tick(_delta: float) -> Status:
 	var path : String = eval(&"scene_path")

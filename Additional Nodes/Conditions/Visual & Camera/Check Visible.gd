@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Check Visible"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
 const DISPLAY_INFO : String = "Checks whether {node} (a CanvasItem or Node3D) is currently visible."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"CanvasItem,Node3D") var node : NodePath = NodePath("")
+@export_node_path("CanvasItem", "Node3D") var node : NodePath = NodePath("")
 
 var _target : Node = null
 

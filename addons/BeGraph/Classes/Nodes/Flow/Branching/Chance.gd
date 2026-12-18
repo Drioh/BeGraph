@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Chance"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
 const DISPLAY_INFO : String = "Rolls a random percentage chance against {probability}% on start and branches to Success or Failure accordingly."
 
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var probability : float = 50.0
+@export var probability : float = 50.0
 
 var _chosen_branch : int = 0
 

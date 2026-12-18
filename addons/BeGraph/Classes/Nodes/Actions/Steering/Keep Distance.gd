@@ -5,12 +5,12 @@ const DISPLAY_NAME : String = "Keep Distance"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Moves a node to maintain a desired distance (within a tolerance margin) from a target node."
 
-@export_custom(PROPERTY_HINT_NODE_TYPE, BG.PROPERTY+"Node2D,Node3D") var node : NodePath = NodePath("")
-@export_custom(BG.HINT_NONE, BG.PROPERTY, PROPERTY_USAGE_NIL_IS_VARIANT) var target : Variant = null
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var target_distance : float = 200.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var tolerance : float = 20.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var speed : float = 100.0
-@export_custom(BG.HINT_NONE, BG.PROPERTY) var duration : float = 0.0
+@export_node_path("Node2D", "Node3D") var node : NodePath = NodePath("")
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT) var target : Variant = null
+@export var target_distance : float = 200.0
+@export var tolerance : float = 20.0
+@export var speed : float = 100.0
+@export var duration : float = 0.0
 
 var _node_ref : Node
 var _target_ref : Node
