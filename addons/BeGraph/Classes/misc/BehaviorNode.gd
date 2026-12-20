@@ -178,6 +178,13 @@ func set_decorator_type(type: String) -> void:
 	decorator_changed.emit()
 	emit_changed()
 
+## Restores a full [member decorator] snapshot (used by editor Undo/Redo).
+func apply_decorator_snapshot(snapshot: Dictionary) -> void:
+	decorator = snapshot.duplicate(true)
+	_reset_decorator_state()
+	decorator_changed.emit()
+	emit_changed()
+
 ## Sets a single [member decorator] field (e.g. [code]"seconds"[/code]) without touching the others or the runtime state. Called by the Tree UI's inline cell editors.
 func set_decorator_field(field: StringName, value: Variant) -> void:
 	decorator[field] = value

@@ -45,6 +45,7 @@ func _ready() -> void:
 	edit_button.pressed.connect(edit_graph)
 	info_button.pressed.connect(func(): info_panel.visible = info_button.button_pressed)
 	graph_edit.selected_node_changed.connect(_on_selected_node_changed)
+	graph_edit.inspect_node_requested.connect(func(_n): info_button.button_pressed = true; info_panel.visible = true)
 	graph_edit.frame_attachments_changed.connect(info_panel.refresh_frame_state)
 	graph_edit.graph_modified.connect(_mark_dirty)
 	info_panel.graph_edit = graph_edit

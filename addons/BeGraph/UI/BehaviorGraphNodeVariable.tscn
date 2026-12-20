@@ -26,19 +26,16 @@ corner_radius_bottom_right = 5
 corner_radius_bottom_left = 5
 
 [node name="BehaviorGraphNodeVariable" type="PanelContainer" unique_id=1282235278]
-custom_minimum_size = Vector2(0, 35)
+custom_minimum_size = Vector2(0, 28)
 anchors_preset = 4
 anchor_top = 0.5
 anchor_bottom = 0.5
-offset_top = -16.0
+offset_top = -14.0
 offset_right = 223.0
-offset_bottom = 16.0
+offset_bottom = 14.0
 grow_vertical = 2
 size_flags_horizontal = 0
 size_flags_vertical = 4
-offset_transform_enabled = true
-offset_transform_scale = Vector2(1, 0.9)
-offset_transform_visual_only = false
 theme_override_styles/panel = SubResource("StyleBoxFlat_hdwr6")
 script = ExtResource("1_w1qui")
 
@@ -49,8 +46,8 @@ theme_override_constants/separation = 0
 
 [node name="TypeIcon" type="TextureRect" parent="HBoxContainer" unique_id=1680265163]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(30, 30)
-custom_maximum_size = Vector2(30, 30)
+custom_minimum_size = Vector2(20, 20)
+custom_maximum_size = Vector2(20, 20)
 layout_mode = 2
 size_flags_vertical = 4
 stretch_mode = 3
@@ -58,14 +55,15 @@ stretch_mode = 3
 [node name="BBReference" type="Label" parent="HBoxContainer" unique_id=893609572]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(125, 0)
+custom_minimum_size = Vector2(60, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
+text_overrun_behavior = 3
 
 [node name="BBLinkButton" type="MenuButton" parent="HBoxContainer" unique_id=1683114726]
 unique_name_in_owner = true
-custom_maximum_size = Vector2(30, 30)
+custom_maximum_size = Vector2(24, 24)
 layout_mode = 2
 size_flags_horizontal = 0
 size_flags_vertical = 4
@@ -76,7 +74,7 @@ icon_alignment = 1
 [node name="BBUnlinkButton" type="Button" parent="HBoxContainer" unique_id=18998032]
 unique_name_in_owner = true
 visible = false
-custom_maximum_size = Vector2(30, 30)
+custom_maximum_size = Vector2(24, 24)
 layout_mode = 2
 size_flags_horizontal = 0
 size_flags_vertical = 4

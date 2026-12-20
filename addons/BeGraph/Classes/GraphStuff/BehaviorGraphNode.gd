@@ -23,6 +23,15 @@ func _on_node_set() -> void:
 
 	node.conditions_changed.connect(_on_conditions_changed)
 	set_node_color("BeGraph/colors/node_colors/%s" % node.node_category)
+	h_flow_container.minimum_size_changed.connect(_fit_size, CONNECT_DEFERRED)
+	_fit_size.call_deferred()
+
+func _fit_size() -> void:
+	var min_sz : Vector2 = get_combined_minimum_size()
+	if not is_equal_approx(size.x, min_sz.x) or not is_equal_approx(size.y, min_sz.y):
+		reset_size()
+		if graph_edit != null:
+			BehaviorGraphLayout.redraw_graph.call_deferred(graph_edit)
 
 func set_conditions() -> void:
 	h_box_container.visible = node.conditions.size() > 0
@@ -102,6 +111,7 @@ func _add_label(segment: String, container: HFlowContainer, is_null: bool = fals
 
 func _add_inline_control(key: String, value: Variant, container: HFlowContainer) -> void:
 	var control: BehaviorGraphNodeVariableEditor = BEHAVIOR_GRAPH_NODE_VARIABLE.instantiate()
+	control.inline_mode = true
 	container.add_child(control)
 	control.graph_edit = graph_edit
 	var associated_property: Dictionary = node.get_node_property_info(key)
@@ -109,7 +119,4 @@ func _add_inline_control(key: String, value: Variant, container: HFlowContainer)
 	if not control.setup_variable_editor(node, associated_property, graph_edit.current_graph.blackboard):
 		push_warning("No available editor for \"%s\" (type %s)" % [key, typeof(value)])
 		_add_label("{%s}" % key, container)
-		
-	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	control.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	control.resized.connect(reset_size, CONNECT_DEFERRED)
+		control.queue_free()

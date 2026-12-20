@@ -68,6 +68,8 @@ signal frame_attachments_changed
 signal graph_modified
 ## Emitted when the user presses Ctrl+S inside the graph editor.
 signal save_requested
+## Emitted when a compact inline button requests opening the node info panel for [param node].
+signal inspect_node_requested(node: BehaviorNode)
 
 #region Lifecycle
 
@@ -382,6 +384,7 @@ func prune_invalid_connections_from(graph_node: BehaviorGraphNodeBase) -> void:
 	var n := graph_node.node.conditions.size()
 	var max_valid_port : int = (n - 1) if n > 0 else 0
 	for c in get_connection_list_from_node(graph_node.name):
+		if c["from_node"] != graph_node.name: continue
 		var port : int = int(c["from_port"])
 		if port >= 0 and port <= max_valid_port: continue
 		
@@ -509,7 +512,7 @@ func connect_nodes(from_node: StringName, from_port: int, to_node: StringName, t
 		push_error("Output %d of node %s is a condition and already has a connection" % [from_port, from_node])
 		return
 
-	if not has_conditions and not f_node.node.allows_multiple_outputs and not get_connection_list_from_node(from_node).is_empty():
+	if not has_conditions and not f_node.node.allows_multiple_outputs and get_connection_list_from_node(from_node).any(func(c): return c["from_node"] == from_node):
 		push_error("Node %s does not allow multiple outputs" % from_node)
 		return
 

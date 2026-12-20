@@ -5,6 +5,12 @@ extends PanelContainer
 
 ## Property usage flags used when instantiating the inline [EditorProperty].
 const EDITOR_USAGES = PROPERTY_USAGE_SCRIPT_VARIABLE | PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_STORAGE
+const INLINE_WIDTH_BY_TYPE : Dictionary[int, float] = {
+	TYPE_BOOL: 32.0, TYPE_INT: 72.0, TYPE_FLOAT: 78.0,
+	TYPE_STRING: 120.0, TYPE_STRING_NAME: 120.0, TYPE_NODE_PATH: 140.0,
+	TYPE_COLOR: 56.0, TYPE_VECTOR2: 145.0, TYPE_VECTOR2I: 145.0,
+	TYPE_VECTOR3: 195.0, TYPE_VECTOR3I: 195.0, TYPE_OBJECT: 140.0,
+}
 
 ## Container holding, in order: the blackboard-link/unlink UI and the inline [EditorProperty] (or blackboard reference label).
 @onready var h_box_container: HBoxContainer = %HBoxContainer
@@ -12,6 +18,9 @@ const EDITOR_USAGES = PROPERTY_USAGE_SCRIPT_VARIABLE | PROPERTY_USAGE_EDITOR | P
 @onready var type_icon: TextureRect = %TypeIcon
 ## The [EditorProperty] instantiated for this variable's value, used when the variable is not bound to a blackboard entry.
 var var_property_editor: EditorProperty
+var _complex_button: Button = null
+## True when embedded directly inside a [BehaviorGraphNode] (uses compact per-type widths and collapses complex types).
+var inline_mode: bool = false
 ## Label shown instead of [member var_property_editor] when the variable is bound to a blackboard entry; displays the bound key's name.
 @onready var bb_reference: Label = %BBReference
 ## Button that opens the blackboard-selection popup, used to bind this variable to a local or shared blackboard entry.
@@ -93,6 +102,7 @@ func _exit_tree() -> void:
 func _on_node_changed() -> void:
 	if is_instance_valid(var_property_editor):
 		var_property_editor.update_property()
+	_update_complex_button_text()
 
 func _on_conditions_changed() -> void:
 	if is_instance_valid(self) and node != null and is_instance_valid(node):
@@ -110,6 +120,8 @@ func _on_graph_changed() -> void:
 			linked_property = null
 		if var_property_editor: 
 			var_property_editor.visible = !value
+		if _complex_button:
+			_complex_button.visible = !value
 		bb_link_button.visible = !value
 		bb_reference.visible = value
 		bb_unlink_button.visible = value
@@ -125,7 +137,8 @@ func setup_variable_editor(n : BehaviorNode,property:Dictionary,bb:Array[Blackbo
 	_property_info = property
 	refresh_editor(property)
 
-	size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+	size_flags_horizontal = Control.SIZE_SHRINK_BEGIN if inline_mode else Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	
 	if not node.changed.is_connected(_on_node_changed):
 		node.changed.connect(_on_node_changed, CONNECT_DEFERRED)
@@ -173,7 +186,7 @@ func refresh_editor(property: Dictionary) -> void:
 		hint = PROPERTY_HINT_ENUM
 		hint_string = ",".join(dynamic_options)
 	
-	var new_signature : Array = [type, hint, hint_string, property["usage"]]
+	var new_signature : Array = [type, hint, hint_string, property["usage"], inline_mode]
 	
 	if new_signature == _editor_signature:
 		return #no need for this editor to refresh, its signature hasn't changed
@@ -183,6 +196,25 @@ func refresh_editor(property: Dictionary) -> void:
 		var_property_editor.get_parent().remove_child(var_property_editor)
 		var_property_editor.queue_free()
 		var_property_editor = null
+	if _complex_button:
+		_complex_button.get_parent().remove_child(_complex_button)
+		_complex_button.queue_free()
+		_complex_button = null
+
+	if inline_mode and _is_complex_type(type):
+		_complex_button = Button.new()
+		_complex_button.flat = true
+		_complex_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_complex_button.tooltip_text = "Edit in Info Panel"
+		_complex_button.pressed.connect(func():
+			if graph_edit != null:
+				graph_edit.selected_node_changed.emit(node)
+				graph_edit.inspect_node_requested.emit(node)
+		)
+		h_box_container.add_child(_complex_button)
+		h_box_container.move_child(_complex_button, 1)
+		_update_complex_button_text()
+		return
 
 	var editor: EditorProperty = EditorInspector.instantiate_property_editor(
 		node, 
@@ -205,11 +237,23 @@ func refresh_editor(property: Dictionary) -> void:
 	h_box_container.move_child(editor, 1)
 
 	var_property_editor = editor
+	if inline_mode:
+		var_property_editor.custom_minimum_size.x = 110.0 if hint == PROPERTY_HINT_ENUM else INLINE_WIDTH_BY_TYPE.get(type, 110.0)
 	var_property_editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var_property_editor.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	
 	editor.property_changed.connect(_on_property_changed,CONNECT_DEFERRED)
 	editor.update_property()
+
+static func _is_complex_type(t: int) -> bool:
+	return t == TYPE_ARRAY or t == TYPE_DICTIONARY or (t >= TYPE_PACKED_BYTE_ARRAY and t <= TYPE_PACKED_VECTOR4_ARRAY)
+
+func _update_complex_button_text() -> void:
+	if _complex_button == null or node == null:
+		return
+	var val : Variant = node.get(key)
+	var count : int = val.size() if (val != null and _is_complex_type(typeof(val))) else 0
+	_complex_button.text = "[%d item%s]" % [count, "" if count == 1 else "s"]
 
 ## Callback for [signal EditorProperty.property_changed], forwarded from [member var_property_editor]: applies the new value to [member node].
 func change_property(property: StringName, new_value: Variant, field: StringName, changing: bool) -> void:
@@ -289,7 +333,7 @@ func sync_blackboard_keys(k : StringName = &"",bb_key : StringName = &""):
 	if bb_key == &"":
 		linked = false
 		return
-	if not var_property_editor.visible: 
+	if linked:
 		return
 
 	linked = true

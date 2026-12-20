@@ -5,6 +5,8 @@ extends PanelContainer
 
 ## Scene reused for each property row's inline editor (same one [BehaviorGraphNode] uses).
 const BEHAVIOR_GRAPH_NODE_VARIABLE = preload("uid://bup4fdlymdgmo")
+const DECORATOR_TYPES : PackedStringArray = ["none", "inverter", "force", "repeater", "time_limit", "cooldown", "delay", "condition"]
+const DECORATOR_LABELS : PackedStringArray = ["None", "Inverter", "Force", "Repeater", "Time Limit", "Cooldown", "Delay", "Condition"]
 
 ## Text shown when nothing is selected.
 var no_node_text: String = "No node selected."
@@ -44,6 +46,10 @@ var _blackboard: Array[BlackboardVariable] = []
 var _current_node: BehaviorNode = null
 var _parent_graph: BehaviorGraph = null
 var _property_signature: Array = []
+var _decorator_section: VBoxContainer
+var _decorator_type_option: OptionButton
+var _decorator_fields: VBoxContainer
+var _skip_next_decorator_refresh: bool = false
 
 func _ready() -> void:
 	if inspect_code_button and not inspect_code_button.pressed.is_connected(_on_inspect_code_pressed):
@@ -51,6 +57,7 @@ func _ready() -> void:
 	breakpoint_button.toggled.connect(_on_debug_flag_toggled.bind(&"breakpoint"))
 	mute_button.toggled.connect(_on_debug_flag_toggled.bind(&"mute"))
 	free_from_frame_button.pressed.connect(_on_free_from_frame_pressed)
+	_build_decorator_section()
 	if Engine.is_editor_hint():
 		EditorInterface.get_inspector().property_edited.connect(_on_inspector_property_edited)
 	clear()
@@ -85,6 +92,8 @@ func show_node(node: BehaviorNode, blackboard: Array[BlackboardVariable]) -> voi
 		node.conditions_changed.connect(_on_node_structure_changed, CONNECT_DEFERRED)
 	if not node.changed.is_connected(_refresh_action_buttons):
 		node.changed.connect(_refresh_action_buttons)
+	if not node.decorator_changed.is_connected(_refresh_decorator):
+		node.decorator_changed.connect(_refresh_decorator, CONNECT_DEFERRED)
 	_parent_graph = node.get_graph()
 	if _parent_graph != null and not _parent_graph.changed.is_connected(_on_parent_graph_changed):
 		_parent_graph.changed.connect(_on_parent_graph_changed, CONNECT_DEFERRED)
@@ -123,6 +132,7 @@ func show_node(node: BehaviorNode, blackboard: Array[BlackboardVariable]) -> voi
 	node._behavior_properties_cached = false
 	_refresh_properties(true)
 	_refresh_conditions()
+	_refresh_decorator()
 
 ## Refreshes action buttons (Breakpoint, Mute, Free from Frame) for [member _current_node].
 func refresh_frame_state() -> void:
@@ -157,6 +167,8 @@ func clear() -> void:
 	_disconnect_current_node()
 	_clear_container(properties_container)
 	_clear_container(conditions_container)
+	if _decorator_section != null:
+		_decorator_section.hide()
 	instruction_label.text = ""
 	title_label.text = ""
 	category_label.text=""
@@ -173,11 +185,14 @@ func _disconnect_current_node() -> void:
 			_current_node.conditions_changed.disconnect(_on_node_structure_changed)
 		if _current_node.changed.is_connected(_refresh_action_buttons):
 			_current_node.changed.disconnect(_refresh_action_buttons)
+		if _current_node.decorator_changed.is_connected(_refresh_decorator):
+			_current_node.decorator_changed.disconnect(_refresh_decorator)
 	if _parent_graph != null and _parent_graph.changed.is_connected(_on_parent_graph_changed):
 		_parent_graph.changed.disconnect(_on_parent_graph_changed)
 	_current_node = null
 	_parent_graph = null
 	_property_signature.clear()
+	_skip_next_decorator_refresh = false
 
 func _on_node_structure_changed() -> void:
 	if _current_node == null:
@@ -191,6 +206,8 @@ func _on_parent_graph_changed() -> void:
 	_blackboard = _parent_graph.blackboard
 	_current_node._behavior_properties_cached = false
 	_refresh_properties(false)
+	if String(_current_node.decorator.get("type", "none")) == "condition":
+		_refresh_decorator()
 
 func _on_inspector_property_edited(property: String) -> void:
 	if property == "name" and _current_node != null and _parent_graph != null:
@@ -274,6 +291,141 @@ func _add_property_row(node: BehaviorNode, property: Dictionary) -> void:
 		row.add_child(fallback)
 		return
 	editor.var_property_editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+func _build_decorator_section() -> void:
+	_decorator_section = VBoxContainer.new()
+	_decorator_section.add_theme_constant_override("separation", 4)
+	var header := HBoxContainer.new()
+	var caption := Label.new()
+	caption.text = "DECORATOR"
+	caption.label_settings = properties_caption_container.get_child(0).label_settings
+	var sep := HSeparator.new()
+	sep.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(caption)
+	header.add_child(sep)
+	_decorator_section.add_child(header)
+
+	_decorator_type_option = OptionButton.new()
+	for lbl in DECORATOR_LABELS:
+		_decorator_type_option.add_item(lbl)
+	_decorator_type_option.item_selected.connect(_on_decorator_type_selected)
+	_decorator_section.add_child(_decorator_type_option)
+
+	_decorator_fields = VBoxContainer.new()
+	_decorator_fields.add_theme_constant_override("separation", 4)
+	_decorator_section.add_child(_decorator_fields)
+	content.add_child(_decorator_section)
+
+func _commit_decorator(next_dec: Dictionary, skip_refresh: bool = false) -> void:
+	if _current_node == null:
+		return
+	var before : Dictionary = _current_node.decorator.duplicate(true)
+	if before == next_dec:
+		return
+	_skip_next_decorator_refresh = skip_refresh
+	var target : BehaviorNode = _current_node
+	target.apply_decorator_snapshot(next_dec)
+	if graph_edit != null:
+		graph_edit._commit_undo(
+			"Edit Decorator",
+			[[&"_invoke_on_node", target, &"apply_decorator_snapshot", [next_dec.duplicate(true)]]],
+			[[&"_invoke_on_node", target, &"apply_decorator_snapshot", [before]]]
+		)
+
+func _on_decorator_type_selected(idx: int) -> void:
+	if _current_node == null:
+		return
+	var dec_type : String = DECORATOR_TYPES[idx]
+	var fresh : Dictionary = {"type": dec_type}
+	fresh.merge(BehaviorNode.DECORATOR_DEFAULTS.get(dec_type, {}), true)
+	_commit_decorator(fresh)
+
+func _set_decorator_field_undoable(field: String, value: Variant) -> void:
+	if _current_node == null:
+		return
+	var next_dec : Dictionary = _current_node.decorator.duplicate(true)
+	next_dec[field] = value
+	_commit_decorator(next_dec, field != "variant")
+
+func _refresh_decorator() -> void:
+	if _skip_next_decorator_refresh:
+		_skip_next_decorator_refresh = false
+		return
+	if _decorator_section == null:
+		return
+	if _current_node == null or not _current_node.supports_decorator():
+		_decorator_section.hide()
+		return
+	_decorator_section.show()
+	var dec : Dictionary = _current_node.decorator
+	var dec_type : String = String(dec.get("type", "none"))
+	_decorator_type_option.select(maxi(0, DECORATOR_TYPES.find(dec_type)))
+	_clear_container(_decorator_fields)
+
+	match dec_type:
+		"force":
+			_add_dec_option("Result", "variant", ["Success", "Failure"], int(dec.get("variant", 0)))
+		"repeater":
+			var variant : int = int(dec.get("variant", 0))
+			_add_dec_option("Mode", "variant", ["Times", "Until Success", "Until Failure"], variant)
+			if variant == 0:
+				_add_dec_spin("Count (0=inf)", "count", float(dec.get("count", 3)), true)
+			else:
+				_add_dec_spin("Timeout (s)", "timeout", float(dec.get("timeout", 0.0)), false)
+			_add_dec_spin("Delay (s)", "between_delay", float(dec.get("between_delay", 0.0)), false)
+		"time_limit":
+			_add_dec_spin("Seconds", "seconds", float(dec.get("seconds", 5.0)), false)
+			_add_dec_option("On Timeout", "on_timeout", ["Abort", "Let Run"], int(dec.get("on_timeout", 0)))
+		"cooldown":
+			_add_dec_spin("Seconds", "seconds", float(dec.get("seconds", 2.0)), false)
+			_add_dec_option("Mode", "cooldown_mode", ["Always", "On Success"], int(dec.get("cooldown_mode", 0)))
+		"delay":
+			_add_dec_spin("Seconds", "seconds", float(dec.get("seconds", 1.0)), false)
+			_add_dec_option("Mode", "delay_mode", ["Before", "After"], int(dec.get("delay_mode", 0)))
+		"condition":
+			var keys : PackedStringArray = ["(none)"]
+			for v in _blackboard:
+				if v != null and typeof(v.value) == TYPE_BOOL and v.name != &"":
+					keys.append(String(v.name))
+			var cur_key : String = String(dec.get("blackboard_key", &""))
+			var sel : int = maxi(0, keys.find(cur_key))
+			var opt := OptionButton.new()
+			for k in keys:
+				opt.add_item(k)
+			opt.select(sel)
+			opt.item_selected.connect(func(i: int): _set_decorator_field_undoable("blackboard_key", &"" if i == 0 else StringName(keys[i])))
+			_add_dec_row("Variable", opt)
+			_add_dec_option("Expected", "condition_expected", ["True", "False"], int(dec.get("condition_expected", 0)))
+
+func _add_dec_row(label_text: String, ctrl: Control) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var lbl := Label.new()
+	lbl.text = label_text
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ctrl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(lbl)
+	row.add_child(ctrl)
+	_decorator_fields.add_child(row)
+
+func _add_dec_spin(label_text: String, field: String, value: float, is_int: bool) -> void:
+	var spin := SpinBox.new()
+	spin.min_value = 0.0
+	spin.max_value = 9999.0
+	spin.step = 1.0 if is_int else 0.1
+	spin.allow_greater = true
+	spin.rounded = is_int
+	spin.value = value
+	spin.value_changed.connect(func(v: float): _set_decorator_field_undoable(field, int(v) if is_int else v))
+	_add_dec_row(label_text, spin)
+
+func _add_dec_option(label_text: String, field: String, items: PackedStringArray, selected_idx: int) -> void:
+	var opt := OptionButton.new()
+	for item in items:
+		opt.add_item(item)
+	opt.select(clampi(selected_idx, 0, maxi(0, items.size() - 1)))
+	opt.item_selected.connect(func(i: int): _set_decorator_field_undoable(field, i))
+	_add_dec_row(label_text, opt)
 
 ## Removes every child from [param container].
 func _clear_container(container: Node) -> void:
