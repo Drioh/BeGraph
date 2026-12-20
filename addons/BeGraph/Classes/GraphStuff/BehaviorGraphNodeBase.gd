@@ -22,7 +22,11 @@ func set_node(n: BehaviorNode) -> void:
 
 	title = self.name.validate_node_name()
 	node.resource_name = title
-	position_offset_changed.connect(func(): node.position_in_graph = position_offset)
+	position_offset_changed.connect(func():
+		node.position_in_graph = position_offset
+		if graph_edit != null and not node.conditions.is_empty():
+			graph_edit.queue_condition_labels_redraw()
+	)
 
 	get_titlebar_hbox().custom_maximum_size.y = 0
 
@@ -55,6 +59,8 @@ func refresh_debug_visual() -> void:
 				panel_style.border_color = BREAKPOINT_COLOR
 	tooltip_text = BG.format_decorator_summary(node.decorator)
 	queue_redraw()
+	if graph_edit != null and not node.conditions.is_empty():
+		graph_edit.queue_condition_labels_redraw()
 
 func _draw() -> void:
 	if node == null:

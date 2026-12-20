@@ -24,6 +24,12 @@ enum Orientation { VERTICAL, HORIZONTAL }
 const VERTICAL_PORT_RADIUS := 7.0
 const MULTI_PORT_WIDTH := 42.0
 const PORT_GRAB_RADIUS := 16.0
+const CONDITION_PILL_MIN_ZOOM := 0.25
+const CONDITION_PILL_BASE_FONT_SIZE := 14.0
+const CONDITION_PILL_PAD := Vector2(10.0, 3.0)
+
+static var _placeholder_regex : RegEx = null
+static var _pill_style : StyleBoxFlat = null
 
 #region Settings
 
@@ -165,19 +171,161 @@ static func _pill_half_span(r: float) -> float:
 #region Connections & navigation
 
 static func build_connection_line(graph_edit: GraphEdit, from_position: Vector2, to_position: Vector2, connections_style: int, orientation: int) -> PackedVector2Array:
-	var z := graph_edit.zoom
-	var curvature := graph_edit.connection_lines_curvature
+	var z : float = graph_edit.zoom
+	var curvature : float = graph_edit.connection_lines_curvature
+	if orientation == Orientation.HORIZONTAL:
+		return _build_line_points(from_position, to_position, z, curvature, connections_style, orientation)
+	var start : Vector2 = remap_port_position(graph_edit, from_position, false)
+	var end : Vector2 = remap_port_position(graph_edit, to_position, true)
+	return _build_line_points(start, end, z, curvature, connections_style, orientation)
 
+static func _build_line_points(p0: Vector2, p3: Vector2, zoom: float, curvature: float, connections_style: int, orientation: int) -> PackedVector2Array:
 	if orientation == Orientation.HORIZONTAL:
 		if connections_style == ConnectionsStyle.SHARP:
-			return _build_orthogonal_horizontal(from_position, to_position, z)
-		return _build_horizontal_bezier(from_position, to_position, z, curvature)
-
-	var start := remap_port_position(graph_edit, from_position, false)
-	var end := remap_port_position(graph_edit, to_position, true)
+			return _build_orthogonal_horizontal(p0, p3, zoom)
+		return _build_horizontal_bezier(p0, p3, zoom, curvature)
 	if connections_style == ConnectionsStyle.SHARP:
-		return _build_orthogonal_vertical(start, end, z)
-	return _build_vertical_bezier(start, end, z, curvature)
+		return _build_orthogonal_vertical(p0, p3, zoom)
+	return _build_vertical_bezier(p0, p3, zoom, curvature)
+
+static func sample_polyline_at(pts: PackedVector2Array, t: float) -> Vector2:
+	var n : int = pts.size()
+	if n == 0:
+		return Vector2.ZERO
+	if n == 1:
+		return pts[0]
+	var total : float = 0.0
+	for i in range(n - 1):
+		total += pts[i].distance_to(pts[i + 1])
+	if total <= 0.001:
+		return pts[0]
+	var target : float = clampf(t, 0.0, 1.0) * total
+	var acc : float = 0.0
+	for i in range(n - 1):
+		var seg : float = pts[i].distance_to(pts[i + 1])
+		if acc + seg >= target and seg > 0.0001:
+			return pts[i].lerp(pts[i + 1], (target - acc) / seg)
+		acc += seg
+	return pts[n - 1]
+
+static func format_condition_text(bn: BehaviorNode, raw: String) -> String:
+	var out : String = raw
+	if bn != null and "{" in raw:
+		if _placeholder_regex == null:
+			_placeholder_regex = RegEx.new()
+			_placeholder_regex.compile("\\{(\\w+)\\}")
+		var matches : Array[RegExMatch] = _placeholder_regex.search_all(raw)
+		for i in range(matches.size() - 1, -1, -1):
+			var m : RegExMatch = matches[i]
+			var key := StringName(m.get_string(1))
+			var replacement : String
+			if bn._blackboard_bindings.has(key):
+				replacement = "[%s]" % String(bn._blackboard_bindings[key])
+			else:
+				var val : Variant = bn.get(key)
+				replacement = "null" if val == null else str(val)
+			out = out.substr(0, m.get_start()) + replacement + out.substr(m.get_end())
+	if out.length() > 36:
+		return out.left(35) + "…"
+	return out
+
+static func draw_condition_labels(overlay: Control, graph_edit: GraphEdit, connections_style: int, orientation: int) -> void:
+	if overlay == null or graph_edit == null or graph_edit.zoom < CONDITION_PILL_MIN_ZOOM:
+		return
+	var font : Font = overlay.get_theme_default_font()
+	if font == null:
+		return
+	var z : float = graph_edit.zoom
+	var font_size : int = maxi(1, int(roundf(CONDITION_PILL_BASE_FONT_SIZE * z)))
+	var pad : Vector2 = CONDITION_PILL_PAD * z
+	var curvature : float = graph_edit.connection_lines_curvature
+	var view_rect := Rect2(Vector2.ZERO, overlay.size).grow(160.0)
+	var connected : Dictionary = {}
+
+	for c in graph_edit.get_connection_list():
+		var from_gn := graph_edit.get_node_or_null(NodePath(c["from_node"])) as BehaviorGraphNodeBase
+		var to_gn := graph_edit.get_node_or_null(NodePath(c["to_node"])) as BehaviorGraphNodeBase
+		if from_gn == null or to_gn == null or not from_gn.visible or not to_gn.visible or from_gn.node == null:
+			continue
+		var from_port : int = int(c["from_port"])
+		if from_port < 0 or from_port >= from_gn.node.conditions.size() or from_port >= from_gn.get_output_port_count():
+			continue
+		connected["%s:%d" % [from_gn.name, from_port]] = true
+		var to_port : int = int(c["to_port"])
+		if to_port < 0 or to_port >= to_gn.get_input_port_count():
+			continue
+		var p0 : Vector2 = from_gn.position + get_port_local_pos(from_gn, from_port, false, orientation) * z
+		var p3 : Vector2 = to_gn.position + get_port_local_pos(to_gn, to_port, true, orientation) * z
+		var pos : Vector2 = _connection_pill_position(p0, p3, z, curvature, connections_style, orientation)
+		if not view_rect.has_point(pos):
+			continue
+		var label : String = format_condition_text(from_gn.node, String(from_gn.node.conditions[from_port].get("text", "")))
+		if label.is_empty():
+			continue
+		_draw_condition_pill(overlay, pos, label, font, font_size, pad, from_gn.get_output_port_color(from_port), 1.0)
+
+	for child in graph_edit.get_children():
+		var gn := child as BehaviorGraphNodeBase
+		if gn == null or not gn.visible or gn.node == null or gn.node.conditions.is_empty():
+			continue
+		var cond_count : int = mini(gn.node.conditions.size(), gn.get_output_port_count())
+		for port_idx in cond_count:
+			if connected.has("%s:%d" % [gn.name, port_idx]):
+				continue
+			var label : String = format_condition_text(gn.node, String(gn.node.conditions[port_idx].get("text", "")))
+			if label.is_empty():
+				continue
+			var port_pos : Vector2 = gn.position + get_port_local_pos(gn, port_idx, false, orientation) * z
+			var pill_sz : Vector2 = _measure_condition_pill(label, font, font_size, pad)
+			var offset : Vector2 = (
+				Vector2(0.0, (VERTICAL_PORT_RADIUS + 4.0) * z + pill_sz.y * 0.5)
+				if orientation == Orientation.VERTICAL
+				else Vector2((VERTICAL_PORT_RADIUS + 6.0) * z + pill_sz.x * 0.5, 0.0)
+			)
+			var center : Vector2 = port_pos + offset
+			if not view_rect.has_point(center):
+				continue
+			_draw_condition_pill(overlay, center, label, font, font_size, pad, gn.get_output_port_color(port_idx), 0.65)
+
+static func _connection_pill_position(p0: Vector2, p3: Vector2, zoom: float, curvature: float, connections_style: int, orientation: int) -> Vector2:
+	if connections_style == ConnectionsStyle.SHARP:
+		var stub : float = 24.0 * zoom
+		if orientation == Orientation.VERTICAL:
+			if p3.y > p0.y:
+				var mid_y : float = minf(p0.y + stub, (p0.y + p3.y) * 0.5)
+				return Vector2(p3.x, (mid_y + p3.y) * 0.5)
+			return Vector2((p0.x + p3.x) * 0.5, (p0.y + p3.y) * 0.5)
+		if p3.x > p0.x:
+			var mid_x : float = minf(p0.x + stub, (p0.x + p3.x) * 0.5)
+			if absf(p3.y - p0.y) >= stub:
+				return Vector2(mid_x, (p0.y + p3.y) * 0.5)
+			return Vector2((mid_x + p3.x) * 0.5, p3.y)
+		var mid_y_h : float = (p0.y + p3.y) * 0.5
+		if absf(p3.y - p0.y) * 0.5 >= stub:
+			return Vector2(p3.x - stub, (mid_y_h + p3.y) * 0.5)
+		return Vector2((p0.x + p3.x) * 0.5, mid_y_h)
+	return sample_polyline_at(_build_line_points(p0, p3, zoom, curvature, connections_style, orientation), 0.5)
+
+static func _measure_condition_pill(text: String, font: Font, font_size: int, pad: Vector2) -> Vector2:
+	var text_w : float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var text_h : float = font.get_ascent(font_size) + font.get_descent(font_size)
+	return Vector2(text_w, text_h) + pad * 2.0
+
+static func _draw_condition_pill(overlay: Control, center: Vector2, text: String, font: Font, font_size: int, pad: Vector2, accent: Color, alpha: float) -> void:
+	if _pill_style == null:
+		_pill_style = StyleBoxFlat.new()
+		_pill_style.set_border_width_all(0)
+		_pill_style.anti_aliasing = true
+	var pill_sz : Vector2 = _measure_condition_pill(text, font, font_size, pad)
+	var radius : int = int(ceilf(minf(pill_sz.x, pill_sz.y) * 0.5))
+	var fill : Color = accent.darkened(0.35)
+	fill.a = 0.95 * alpha
+	_pill_style.bg_color = fill
+	_pill_style.set_corner_radius_all(radius)
+	var rect := Rect2(center - pill_sz * 0.5, pill_sz)
+	overlay.draw_style_box(_pill_style, rect)
+	var text_pos := Vector2(rect.position.x + pad.x, rect.position.y + pad.y + font.get_ascent(font_size))
+	overlay.draw_string(font, text_pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(1.0, 1.0, 1.0, alpha))
 
 static func remap_port_position(graph_edit: GraphEdit, raw_pos: Vector2, is_input: bool) -> Vector2:
 	var z := graph_edit.zoom

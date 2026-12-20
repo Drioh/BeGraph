@@ -57,6 +57,8 @@ var _mute_key: Key = KEY_M
 var _breakpoint_key: Key = KEY_B
 var _toggle_frame_key: Key = KEY_G
 var _quick_create_hotkeys: Dictionary[Key, String] = {}
+## Lightweight viewport overlay drawing condition pills on wires and unconnected condition ports.
+var _label_overlay: Control = null
 #endregion
 
 ## Emitted whenever the selection changes to a single [BehaviorGraphNodeBase]; carries its
@@ -93,6 +95,16 @@ func _ready() -> void:
 	begin_node_move.connect(_on_begin_node_move)
 	end_node_move.connect(_on_end_node_move)
 
+	_label_overlay = Control.new()
+	_label_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_label_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_label_overlay.clip_contents = true
+	add_child(_label_overlay)
+	_label_overlay.draw.connect(_on_draw_condition_labels)
+	scroll_offset_changed.connect(queue_condition_labels_redraw.unbind(1))
+	resized.connect(queue_condition_labels_redraw)
+	graph_modified.connect(queue_condition_labels_redraw)
+
 	_apply_graph_settings()
 	if not ProjectSettings.settings_changed.is_connected(_apply_graph_settings):
 		ProjectSettings.settings_changed.connect(_apply_graph_settings)
@@ -111,10 +123,20 @@ func _exit_tree() -> void:
 func get_orientation() -> int:
 	return _orientation
 
+func queue_condition_labels_redraw() -> void:
+	if _label_overlay != null:
+		_label_overlay.queue_redraw()
+
+func _on_draw_condition_labels() -> void:
+	BehaviorGraphLayout.draw_condition_labels(_label_overlay, self, _connections_style, _orientation)
+
 func _apply_graph_settings() -> void:
 	BehaviorGraphLayout.apply_grid_style(self)
 	_connections_style = BehaviorGraphLayout.get_connections_style()
 	_orientation = BehaviorGraphLayout.get_orientation()
+	for child in get_children():
+		if child is BehaviorGraphNode:
+			(child as BehaviorGraphNode).refresh_condition_slot_heights()
 	_focus_key = BG.resolve_keycode_setting(BehaviorGraphLayout.FOCUS_GRAPH_KEY_SETTING, "F", KEY_F)
 	_mute_key = BG.resolve_keycode_setting(BehaviorGraphLayout.TOGGLE_MUTE_KEY_SETTING, "M", KEY_M)
 	_breakpoint_key = BG.resolve_keycode_setting(BehaviorGraphLayout.TOGGLE_BREAKPOINT_KEY_SETTING, "B", KEY_B)
@@ -293,6 +315,7 @@ func set_graph(graph: BehaviorGraph) -> void:
 		child.free()
 	current_graph = graph
 	if current_graph == null:
+		queue_condition_labels_redraw()
 		return
 
 	var frames : Array[BehaviorFrame] = []
@@ -330,6 +353,7 @@ func set_graph(graph: BehaviorGraph) -> void:
 
 	for frame_node in frames:
 		load_frame(frame_node)
+	queue_condition_labels_redraw()
 
 ## Instantiates the visual node for [param node_to_load], restoring its name and position.[br]
 ## If [param register_in_graph] is [code]true[/code] the [BehaviorNode] is also added to [member current_graph] (used when creating nodes at runtime, e.g. paste/duplicate); when loading an existing graph it is already there.[br]
@@ -346,6 +370,9 @@ func load_node(node_to_load : BehaviorNode, register_in_graph : bool = false) ->
 	node.graph_edit = self
 	node.set_node(node_to_load)
 	node.position_offset = node_to_load.position_in_graph
+	if _label_overlay != null:
+		move_child(_label_overlay, -1)
+	queue_condition_labels_redraw()
 	return node
 #endregion
 
@@ -378,6 +405,7 @@ func _do_remove_node(node_name: StringName, behavior_node: BehaviorNode) -> void
 	if el:
 		remove_child(el)
 		el.queue_free()
+	queue_condition_labels_redraw()
 
 ## Disconnects any outgoing connection from [param graph_node] whose port no longer exists after its condition count changed.
 func prune_invalid_connections_from(graph_node: BehaviorGraphNodeBase) -> void:
@@ -541,6 +569,7 @@ func _do_connect(c: Dictionary) -> void:
 	current_graph.add_connection(c)
 		
 	connect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
+	queue_condition_labels_redraw()
 
 func _do_disconnect(c: Dictionary) -> void:
 	var f_node: BehaviorGraphNodeBase = get_node_or_null(NodePath(c["from_node"]))
@@ -550,6 +579,7 @@ func _do_disconnect(c: Dictionary) -> void:
 	f_node.node.remove_next(t_node.node, c["from_port"])
 	current_graph.remove_connection(c)
 	disconnect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
+	queue_condition_labels_redraw()
 
 ## Batched variants of _do_connect/_do_disconnect, used wherever several connections must be
 ## (re)created or severed as part of the same undo/redo step (delete, paste, embed) - one
@@ -1298,4 +1328,5 @@ func _is_in_output_hotzone(in_node: Object, in_port: int, _mouse_position: Vecto
 	return BehaviorGraphLayout.is_in_port_hotzone(gn, in_port, false, gn.is_multi_output_port(false), zoom, _orientation)
 
 func _get_connection_line(from_position: Vector2, to_position: Vector2) -> PackedVector2Array:
+	queue_condition_labels_redraw()
 	return BehaviorGraphLayout.build_connection_line(self, from_position, to_position, _connections_style, _orientation)
