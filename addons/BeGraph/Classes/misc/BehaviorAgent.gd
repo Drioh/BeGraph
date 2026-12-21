@@ -23,12 +23,12 @@ signal behavior_signal(args: Array)
 @export var behavior_graph: BehaviorGraph:
 	set(value):
 		if behavior_graph == value: return
-		if Engine.is_editor_hint() and behavior_graph != null and behavior_graph.changed.is_connected(_on_behavior_graph_changed):
-			behavior_graph.changed.disconnect(_on_behavior_graph_changed)
+		if Engine.is_editor_hint() and behavior_graph != null:
+			BG.set_signal(behavior_graph.changed, _on_behavior_graph_changed, false)
 		behavior_graph = value
 		_starting_point_id = &""
-		if Engine.is_editor_hint() and behavior_graph != null and not behavior_graph.changed.is_connected(_on_behavior_graph_changed):
-			behavior_graph.changed.connect(_on_behavior_graph_changed)
+		if Engine.is_editor_hint() and behavior_graph != null:
+			BG.set_signal(behavior_graph.changed, _on_behavior_graph_changed, true)
 		notify_property_list_changed.call_deferred()
 ## Optional channel override applied to BlackboardVariables with [constant BG.ShareScope.CHANNEL].
 @export var blackboard_channel_override: StringName = &""
@@ -66,8 +66,8 @@ func _update_process_flags() -> void:
 	set_process(enabled and graph_process_mode == ProcessThread.IDLE)
 
 func _exit_tree() -> void:
-	if Engine.is_editor_hint() and behavior_graph != null and behavior_graph.changed.is_connected(_on_behavior_graph_changed):
-		behavior_graph.changed.disconnect(_on_behavior_graph_changed)
+	if Engine.is_editor_hint() and behavior_graph != null:
+		BG.set_signal(behavior_graph.changed, _on_behavior_graph_changed, false)
 
 func _on_behavior_graph_changed() -> void:
 	notify_property_list_changed.call_deferred()
@@ -240,13 +240,13 @@ func get_overridable_property_list()->Array[Dictionary]:
 	for bb_var in behavior_graph.blackboard:
 		if not bb_var.export_variable: continue
 		
-		var name :String = BG.OBP+"/"+bb_var.name
-		if name not in bb_props.keys() or typeof(bb_props[name]) != typeof(bb_var._value):
-			bb_props[name] = bb_var._value
+		var prop_name : String = BG.OBP + "/" + bb_var.name
+		if not bb_props.has(prop_name) or typeof(bb_props[prop_name]) != typeof(bb_var.value):
+			bb_props[prop_name] = bb_var.value
 			
 		ret.append({
-			"name": name,
-			"type": typeof(bb_var._value),
+			"name": prop_name,
+			"type": typeof(bb_var.value),
 			"hint": PROPERTY_HINT_NONE,
 			"hint_string": "",
 			"usage": base_usage

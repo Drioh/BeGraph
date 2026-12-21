@@ -5,7 +5,6 @@ class_name BehaviorGraphNodeBase
 extends GraphNode
 
 const BREAKPOINT_COLOR := Color(1.0, 0.25, 0.25, 1.0)
-const DECORATOR_COLOR := Color(1.0, 0.72, 0.2, 1.0)
 const MUTE_ALPHA := 0.45
 
 ## The owning [BehaviorGraphEdit].
@@ -63,17 +62,7 @@ func refresh_debug_visual() -> void:
 		graph_edit.queue_condition_labels_redraw()
 
 func _draw() -> void:
-	if node == null:
-		return
-	if node.breakpoint_enabled:
-		var dot_pos := Vector2(size.x - 10.0, 10.0)
-		draw_circle(dot_pos, 5.5, BREAKPOINT_COLOR)
-		draw_arc(dot_pos, 5.5, 0.0, TAU, 16, Color(0.1, 0.1, 0.1, 0.9), 1.5, true)
-	if String(node.decorator.get("type", "none")) != "none":
-		var c := Vector2(10.0, 10.0)
-		var r := 5.5
-		var diamond := PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0), c + Vector2(0, r), c + Vector2(-r, 0)])
-		draw_colored_polygon(diamond, DECORATOR_COLOR)
+	BehaviorGraphLayout.draw_node_badges(self, node)
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:

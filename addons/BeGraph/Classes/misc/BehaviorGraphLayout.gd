@@ -80,6 +80,44 @@ static func apply_node_colors(gn: GraphNode, bg: Color, border: Color, include_s
 			gn.set("slot/%s/left_color" % slot, border)
 			gn.set("slot/%s/right_color" % slot, border)
 
+## Replaces the default label in [param tb] with a flat 18px [LineEdit], a [VSeparator], and a flat [ColorPickerButton]. Returns [code][title_edit, color_button][/code].
+static func setup_editable_titlebar(tb: HBoxContainer, title_text: String, placeholder: String, color: Color, on_title: Callable, on_color: Callable) -> Array:
+	tb.get_child(0).hide()
+	var title_edit := LineEdit.new()
+	title_edit.text = title_text
+	title_edit.flat = true
+	title_edit.placeholder_text = placeholder
+	title_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_edit.add_theme_font_size_override("font_size", 18)
+	title_edit.text_changed.connect(on_title)
+	tb.add_child(title_edit)
+
+	tb.add_child(VSeparator.new())
+
+	var color_btn := ColorPickerButton.new()
+	color_btn.custom_minimum_size = Vector2(48, 28)
+	color_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	color_btn.flat = true
+	color_btn.edit_intensity = false
+	color_btn.color = color
+	color_btn.color_changed.connect(on_color)
+	tb.add_child(color_btn)
+	return [title_edit, color_btn]
+
+## Draws lightweight Breakpoint (top-right red dot) and Decorator (top-left amber diamond) indicators on [param canvas].
+static func draw_node_badges(canvas: Control, bn: BehaviorNode, radius: float = 5.5) -> void:
+	if bn == null:
+		return
+	var inset : float = radius + 4.5
+	if bn.breakpoint_enabled:
+		var dot_pos := Vector2(canvas.size.x - inset, inset)
+		canvas.draw_circle(dot_pos, radius, Color(1.0, 0.25, 0.25, 1.0))
+		canvas.draw_arc(dot_pos, radius, 0.0, TAU, 16, Color(0.1, 0.1, 0.1, 0.9), 1.4, true)
+	if String(bn.decorator.get("type", "none")) != "none":
+		var c := Vector2(inset, inset)
+		var diamond := PackedVector2Array([c + Vector2(0, -radius), c + Vector2(radius, 0), c + Vector2(0, radius), c + Vector2(-radius, 0)])
+		canvas.draw_colored_polygon(diamond, Color(1.0, 0.72, 0.2, 1.0))
+
 #endregion
 
 #region Ports
@@ -124,27 +162,15 @@ static func draw_port(gn: GraphNode, slot_index: int, raw_pos: Vector2i, left: b
 static func draw_pill_port(canvas: CanvasItem, center: Vector2, r: float, color: Color, vertical: bool = false) -> void:
 	var half_span : float = _pill_half_span(r)
 	var segments : int = 10
+	var axis : Vector2 = Vector2(0.0, half_span) if vertical else Vector2(half_span, 0.0)
+	var a0 : float = 0.0 if vertical else -PI * 0.5
 	var pts := PackedVector2Array()
-
-	if vertical:
-		var top_center : Vector2 = center + Vector2(0.0, -half_span)
-		var bottom_center : Vector2 = center + Vector2(0.0, half_span)
-		for i in range(segments + 1):
-			var a := lerpf(0.0, PI, float(i) / segments)
-			pts.append(bottom_center + Vector2(cos(a), sin(a)) * r)
-		for i in range(segments + 1):
-			var a := lerpf(PI, TAU, float(i) / segments)
-			pts.append(top_center + Vector2(cos(a), sin(a)) * r)
-	else:
-		var left_center : Vector2 = center + Vector2(-half_span, 0.0)
-		var right_center : Vector2 = center + Vector2(half_span, 0.0)
-		for i in range(segments + 1):
-			var a := lerpf(-PI * 0.5, PI * 0.5, float(i) / segments)
-			pts.append(right_center + Vector2(cos(a), sin(a)) * r)
-		for i in range(segments + 1):
-			var a := lerpf(PI * 0.5, PI * 1.5, float(i) / segments)
-			pts.append(left_center + Vector2(cos(a), sin(a)) * r)
-
+	for i in range(segments + 1):
+		var a : float = a0 + PI * float(i) / segments
+		pts.append(center + axis + Vector2(cos(a), sin(a)) * r)
+	for i in range(segments + 1):
+		var a : float = a0 + PI + PI * float(i) / segments
+		pts.append(center - axis + Vector2(cos(a), sin(a)) * r)
 	canvas.draw_colored_polygon(pts, color)
 
 static func is_in_port_hotzone(gn: GraphNode, port_idx: int, is_input: bool, is_multi_output: bool, zoom: float, orientation: int) -> bool:
@@ -180,13 +206,10 @@ static func build_connection_line(graph_edit: GraphEdit, from_position: Vector2,
 	return _build_line_points(start, end, z, curvature, connections_style, orientation)
 
 static func _build_line_points(p0: Vector2, p3: Vector2, zoom: float, curvature: float, connections_style: int, orientation: int) -> PackedVector2Array:
-	if orientation == Orientation.HORIZONTAL:
-		if connections_style == ConnectionsStyle.SHARP:
-			return _build_orthogonal_horizontal(p0, p3, zoom)
-		return _build_horizontal_bezier(p0, p3, zoom, curvature)
+	var horiz : bool = orientation == Orientation.HORIZONTAL
 	if connections_style == ConnectionsStyle.SHARP:
-		return _build_orthogonal_vertical(p0, p3, zoom)
-	return _build_vertical_bezier(p0, p3, zoom, curvature)
+		return _build_orthogonal(p0, p3, zoom, horiz)
+	return _build_bezier(p0, p3, zoom, curvature, horiz)
 
 static func sample_polyline_at(pts: PackedVector2Array, t: float) -> Vector2:
 	var n : int = pts.size()
@@ -352,19 +375,11 @@ static func remap_port_position(graph_edit: GraphEdit, raw_pos: Vector2, is_inpu
 				return raw_pos + delta_local
 	return raw_pos
 
-static func _build_vertical_bezier(p0: Vector2, p3: Vector2, zoom: float, curvature: float = 0.5, steps: int = 24) -> PackedVector2Array:
-	var dy := p3.y - p0.y
-	var tangent := maxf(absf(dy) * curvature, 50.0 * zoom)
-	var p1 := p0 + Vector2(0.0, tangent)
-	var p2 := p3 + Vector2(0.0, -tangent)
-	return _sample_cubic_bezier(p0, p1, p2, p3, steps)
-
-static func _build_horizontal_bezier(p0: Vector2, p3: Vector2, zoom: float, curvature: float = 0.5, steps: int = 24) -> PackedVector2Array:
-	var dx := p3.x - p0.x
-	var tangent := maxf(absf(dx) * curvature, 50.0 * zoom)
-	var p1 := p0 + Vector2(tangent, 0.0)
-	var p2 := p3 + Vector2(-tangent, 0.0)
-	return _sample_cubic_bezier(p0, p1, p2, p3, steps)
+static func _build_bezier(p0: Vector2, p3: Vector2, zoom: float, curvature: float, horizontal: bool, steps: int = 24) -> PackedVector2Array:
+	var delta : float = (p3.x - p0.x) if horizontal else (p3.y - p0.y)
+	var tangent : float = maxf(absf(delta) * curvature, 50.0 * zoom)
+	var offset : Vector2 = Vector2(tangent, 0.0) if horizontal else Vector2(0.0, tangent)
+	return _sample_cubic_bezier(p0, p0 + offset, p3 - offset, p3, steps)
 
 static func _sample_cubic_bezier(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, steps: int) -> PackedVector2Array:
 	var pts := PackedVector2Array()
@@ -375,67 +390,27 @@ static func _sample_cubic_bezier(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vect
 		pts[i] = (u * u * u) * p0 + (3.0 * u * u * t) * p1 + (3.0 * u * t * t) * p2 + (t * t * t) * p3
 	return pts
 
-static func _build_orthogonal_vertical(p0: Vector2, p3: Vector2, zoom: float) -> PackedVector2Array:
-	var stub := 24.0 * zoom
-	var corner_radius := 8.0 * zoom
-
-	if p3.y > p0.y and absf(p3.x - p0.x) < 1.0:
+static func _build_orthogonal(p0: Vector2, p3: Vector2, zoom: float, horizontal: bool) -> PackedVector2Array:
+	var a : Vector2 = Vector2(p0.y, p0.x) if horizontal else p0
+	var b : Vector2 = Vector2(p3.y, p3.x) if horizontal else p3
+	var stub : float = 24.0 * zoom
+	var waypoints : PackedVector2Array
+	if b.y > a.y and absf(b.x - a.x) < 1.0:
 		return PackedVector2Array([p0, p3])
-
-	var waypoints := PackedVector2Array()
-	if p3.y > p0.y:
-		var mid_y := minf(p0.y + stub, (p0.y + p3.y) * 0.5)
-		waypoints = PackedVector2Array([
-			p0,
-			Vector2(p0.x, mid_y),
-			Vector2(p3.x, mid_y),
-			p3,
-		])
+	if b.y > a.y:
+		var mid_y : float = minf(a.y + stub, (a.y + b.y) * 0.5)
+		waypoints = PackedVector2Array([a, Vector2(a.x, mid_y), Vector2(b.x, mid_y), b])
 	else:
-		var mid_x := (p0.x + p3.x) * 0.5
+		var mid_x : float = (a.x + b.x) * 0.5
 		waypoints = PackedVector2Array([
-			p0,
-			Vector2(p0.x, p0.y + stub),
-			Vector2(mid_x, p0.y + stub),
-			Vector2(mid_x, p3.y - stub),
-			Vector2(p3.x, p3.y - stub),
-			p3,
+			a, Vector2(a.x, a.y + stub), Vector2(mid_x, a.y + stub),
+			Vector2(mid_x, b.y - stub), Vector2(b.x, b.y - stub), b,
 		])
-
-	if corner_radius <= 0.0:
-		return waypoints
-	return _round_polyline_corners(waypoints, corner_radius)
-
-static func _build_orthogonal_horizontal(p0: Vector2, p3: Vector2, zoom: float) -> PackedVector2Array:
-	var stub := 24.0 * zoom
-	var corner_radius := 8.0 * zoom
-
-	if p3.x > p0.x and absf(p3.y - p0.y) < 1.0:
-		return PackedVector2Array([p0, p3])
-
-	var waypoints := PackedVector2Array()
-	if p3.x > p0.x:
-		var mid_x := minf(p0.x + stub, (p0.x + p3.x) * 0.5)
-		waypoints = PackedVector2Array([
-			p0,
-			Vector2(mid_x, p0.y),
-			Vector2(mid_x, p3.y),
-			p3,
-		])
-	else:
-		var mid_y := (p0.y + p3.y) * 0.5
-		waypoints = PackedVector2Array([
-			p0,
-			Vector2(p0.x + stub, p0.y),
-			Vector2(p0.x + stub, mid_y),
-			Vector2(p3.x - stub, mid_y),
-			Vector2(p3.x - stub, p3.y),
-			p3,
-		])
-
-	if corner_radius <= 0.0:
-		return waypoints
-	return _round_polyline_corners(waypoints, corner_radius)
+	if horizontal:
+		for i in waypoints.size():
+			waypoints[i] = Vector2(waypoints[i].y, waypoints[i].x)
+	var corner_radius : float = 8.0 * zoom
+	return waypoints if corner_radius <= 0.0 else _round_polyline_corners(waypoints, corner_radius)
 
 static func _round_polyline_corners(waypoints: PackedVector2Array, radius: float, steps: int = 5) -> PackedVector2Array:
 	if waypoints.size() < 3:

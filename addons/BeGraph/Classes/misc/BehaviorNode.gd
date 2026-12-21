@@ -107,8 +107,6 @@ var last_status : int = -1
 var last_tick_time : int = -1
 ## Index of the condition branch chosen on this node's last tick_condition() call, or -1 if never ticked via conditions. Used by the debugger to highlight only the traversed slot.
 var last_ticked_condition : int = -1
-## Weak reference to a [BehaviorFrame] in sequence mode for which this node is the entry point, set at runtime by [method BehaviorFrame.setup_sequence].
-var _sequence_frame_entry : WeakRef = null
 
 #region Decorator
 
@@ -137,37 +135,18 @@ const DECORATOR_DEFAULTS : Dictionary = {
 ## Emitted whenever [member decorator] changes (type or a single field).
 signal decorator_changed
 
-## Generic single-purpose timer, reused across whichever decorator family is active (only one
-## can be active per node): elapsed time for Time Limiter / Cooldown-active-wait / Delay, and
-## the wait between one Repeater attempt and the next.
-var _dec_elapsed : float = 0.0
-## Repeater only: total elapsed time since the current repeat pass started; drives the Until* timeout.
-var _dec_repeat_elapsed : float = 0.0
-## Repeater only: attempts completed so far in the current Times pass.
-var _dec_attempts : int = 0
-## Repeater only: true while waiting out [code]between_delay[/code] before the next attempt.
-var _dec_waiting_between : bool = false
-## Repeater only: true right after an attempt ends and another one is coming - tells
-## [method _decorator_repeater] to call [method on_start] once before ticking again, since
-## [method do_tick] itself only does that at the start of a whole execution cycle.
-var _dec_repeat_restart_pending : bool = false
-## Cooldown only: seconds left before this node can run again, [code]-1[/code] = not on cooldown.
-## Deliberately NOT reset by [method _reset_decorator_state]: a cooldown must survive across
-## separate execution cycles of this node, the same way [code]Cooldown.gd[/code]'s own
-## [code]_cooldown_remaining[/code] does.
-var _dec_cooldown_remaining : float = -1.0
-## Delay ("After") only: the real status being held back while [code]seconds[/code] elapses, [code]-1[/code] = none pending.
-var _dec_delayed_status : int = -1
+## Lazy runtime state for whichever decorator is active (remains empty for nodes without decorators).
+## Keys used depending on decorator type: "elapsed", "repeat_elapsed", "attempts", "waiting_between", "restart_pending", "cooldown", "delayed_status".
+var _dec_state : Dictionary = {}
 
-
-## Resets every [code]_dec_*[/code] runtime variable that belongs to a single execution cycle. Called by [method do_tick] whenever this node restarts (i.e. it wasn't RUNNING last frame), right before [method on_start]. Never touches anything belonging to the action itself.
+## Resets every single-cycle decorator runtime entry while preserving any active cooldown.
 func _reset_decorator_state() -> void:
-	_dec_elapsed = 0.0
-	_dec_repeat_elapsed = 0.0
-	_dec_attempts = 0
-	_dec_waiting_between = false
-	_dec_repeat_restart_pending = false
-	_dec_delayed_status = -1
+	if _dec_state.is_empty():
+		return
+	var cd : float = float(_dec_state.get("cooldown", -1.0))
+	_dec_state.clear()
+	if cd != -1.0:
+		_dec_state["cooldown"] = cd
 
 ## Restores a full [member decorator] snapshot (used by [BehaviorNodeInfoPanel] and editor Undo/Redo).
 func apply_decorator_snapshot(snapshot: Dictionary) -> void:
@@ -197,103 +176,98 @@ func _decorator_force(delta: float) -> Status:
 ## [b]Note:[/b] like [code]Repeat.gd[/code], this calls [method tick] several times before reporting a final outcome, and the action's own forward propagation (if it calls [method tick_next] itself) fires on every single attempt. A node carrying this decorator should therefore be a dead end in the graph (no outgoing connection) - document this in its [code]DISPLAY_INFO[/code].
 func _decorator_repeater(delta: float) -> Status:
 	var variant : int = int(decorator.get("variant", 0))
-	var between_delay : float = decorator.get("between_delay", 0.0) as float
+	var between_delay : float = float(decorator.get("between_delay", 0.0))
 
-	# Waiting out the delay between one attempt and the next.
-	if _dec_waiting_between:
-		_dec_elapsed += delta
-		if _dec_elapsed < between_delay:
+	if bool(_dec_state.get("waiting_between", false)):
+		var wait_t : float = float(_dec_state.get("elapsed", 0.0)) + delta
+		if wait_t < between_delay:
+			_dec_state["elapsed"] = wait_t
 			return Status.RUNNING
-		_dec_waiting_between = false
-		_dec_elapsed = 0.0
+		_dec_state["waiting_between"] = false
+		_dec_state["elapsed"] = 0.0
 
-	# Start a fresh attempt (skipped on the very first one: do_tick() already called on_start()
-	# once before _tick_with_decorator() was ever reached).
-	if _dec_repeat_restart_pending:
-		_dec_repeat_restart_pending = false
+	if bool(_dec_state.get("restart_pending", false)):
+		_dec_state["restart_pending"] = false
 		on_start()
 
-	_dec_repeat_elapsed += delta
+	var repeat_t : float = float(_dec_state.get("repeat_elapsed", 0.0)) + delta
+	_dec_state["repeat_elapsed"] = repeat_t
 	var status : Status = tick(delta)
-
 	if status == Status.RUNNING or status == Status.ERROR:
 		return status
 
 	var done : bool = false
 	match variant:
-		0: # Times
-			_dec_attempts += 1
+		0:
+			var attempts : int = int(_dec_state.get("attempts", 0)) + 1
+			_dec_state["attempts"] = attempts
 			var total : int = int(decorator.get("count", 3))
-			done = total > 0 and _dec_attempts >= total
-		1: done = status == Status.SUCCESS # Until Success
-		2: done = status == Status.FAILURE # Until Failure
+			done = total > 0 and attempts >= total
+		1: done = status == Status.SUCCESS
+		2: done = status == Status.FAILURE
 
-	var timeout : float = decorator.get("timeout", 0.0) as float
-	var timed_out : bool = variant != 0 and timeout > 0.0 and _dec_repeat_elapsed >= timeout
-
+	var timeout : float = float(decorator.get("timeout", 0.0))
 	if done:
 		return status
-	if timed_out:
+	if variant != 0 and timeout > 0.0 and repeat_t >= timeout:
 		return Status.FAILURE
 
-	# One more attempt coming, optionally behind a between-attempts wait.
-	_dec_repeat_restart_pending = true
+	_dec_state["restart_pending"] = true
 	if between_delay > 0.0:
-		_dec_waiting_between = true
-		_dec_elapsed = 0.0
+		_dec_state["waiting_between"] = true
+		_dec_state["elapsed"] = 0.0
 	return Status.RUNNING
 
-## Time Limiter: ticks the action, but forces FAILURE once [code]decorator.seconds[/code] elapses without it finishing.[br]
-## [code]decorator.on_timeout[/code]: 0 Abort forces the action to be fully reinitialized the next time it runs; 1 Let Run leaves the action's own in-progress state (e.g. a running [Tween]) survives to pick back up from where it was if this node runs again later.
 func _decorator_time_limit(delta: float) -> Status:
-	_dec_elapsed += delta
-	var limit : float = decorator.get("seconds", 0.0) as float
-
-	if limit > 0.0 and _dec_elapsed >= limit:
+	var elapsed : float = float(_dec_state.get("elapsed", 0.0)) + delta
+	_dec_state["elapsed"] = elapsed
+	var limit : float = float(decorator.get("seconds", 0.0))
+	if limit > 0.0 and elapsed >= limit:
 		return Status.FAILURE
-
 	return tick(delta)
 
-## Cooldown: once the action finishes (always, or only on SUCCESS, depending on [code]decorator.cooldown_mode[/code]: 0 Always / 1 On Success), returns FAILURE immediately - without even ticking the action - for every call within the next [code]decorator.seconds[/code].
 func _decorator_cooldown(delta: float) -> Status:
-	if _dec_cooldown_remaining != -1.0:
-		_dec_cooldown_remaining -= delta
-		if _dec_cooldown_remaining > 0.0: return Status.FAILURE
-		_dec_cooldown_remaining = -1.0
+	var cd : float = float(_dec_state.get("cooldown", -1.0))
+	if cd != -1.0:
+		cd -= delta
+		if cd > 0.0:
+			_dec_state["cooldown"] = cd
+			return Status.FAILURE
+		_dec_state.erase("cooldown")
 
 	var status : Status = tick(delta)
 	if status != Status.RUNNING:
 		var mode : int = int(decorator.get("cooldown_mode", 0))
 		if mode == 0 or (mode == 1 and status == Status.SUCCESS):
-			_dec_cooldown_remaining = decorator.get("seconds", 0.0) as float
-
+			_dec_state["cooldown"] = float(decorator.get("seconds", 0.0))
 	return status
 
-## Delay: [code]decorator.delay_mode[/code] 0 Before waits [code]decorator.seconds[/code] before ticking the action for the first time; 1 After ticks the action right away but, once it reports a non-RUNNING outcome, holds that outcome back for [code]decorator.seconds[/code] before actually returning it.
 func _decorator_delay(delta: float) -> Status:
 	var mode : int = int(decorator.get("delay_mode", 0))
-	var secs : float = decorator.get("seconds", 0.0) as float
+	var secs : float = float(decorator.get("seconds", 0.0))
 
 	if mode == 0: # Before
-		if _dec_elapsed < secs:
-			_dec_elapsed += delta
+		var elapsed : float = float(_dec_state.get("elapsed", 0.0))
+		if elapsed < secs:
+			_dec_state["elapsed"] = elapsed + delta
 			return Status.RUNNING
 		return tick(delta)
 
 	# After
-	if _dec_delayed_status != -1:
-		_dec_elapsed += delta
-		if _dec_elapsed < secs:
+	var delayed : int = int(_dec_state.get("delayed_status", -1))
+	if delayed != -1:
+		var elapsed : float = float(_dec_state.get("elapsed", 0.0)) + delta
+		if elapsed < secs:
+			_dec_state["elapsed"] = elapsed
 			return Status.RUNNING
-		var held : Status = _dec_delayed_status as Status
-		_dec_delayed_status = -1
-		return held
+		_dec_state.erase("delayed_status")
+		return delayed as Status
 
 	var status : Status = tick(delta)
 	if status == Status.RUNNING:
 		return status
-	_dec_delayed_status = status
-	_dec_elapsed = 0.0
+	_dec_state["delayed_status"] = status
+	_dec_state["elapsed"] = 0.0
 	return Status.RUNNING
 
 ## Condition: reads the boolean [BlackboardVariable] bound to [code]decorator.blackboard_key[/code] (restricted to [constant TYPE_BOOL]) and compares it against [code]decorator.condition_expected[/code] (0 True / 1 False). Unbound passes through to [method tick] unmodified; bound and not matching the expected value returns FAILURE without ticking the action; bound and matching ticks the action normally.
@@ -454,11 +428,6 @@ func _manual_successor_propagation() -> bool:
 
 ## Recursively aborts this node and any RUNNING downstream nodes in its branch when preempted by a higher-priority branch (e.g. in a reactive Selector or Parallel node).
 func abort_running(visited: Dictionary = {}) -> void:
-	if _sequence_frame_entry != null:
-		var seq_frame := _sequence_frame_entry.get_ref() as BehaviorFrame
-		if seq_frame != null and seq_frame.is_sequence and not visited.has(seq_frame.resource_name):
-			seq_frame.abort_running(visited)
-
 	if visited.has(resource_name):
 		return
 	visited[resource_name] = true
@@ -488,18 +457,14 @@ func abort_running(visited: Dictionary = {}) -> void:
 func _on_abort_running(_visited: Dictionary) -> void:
 	pass
 
-## Public entry point used to run this node: invokes [method tick] (via [method _tick_with_decorator]), handles lifecycle hooks/mute/breakpoint, and records [member last_status]/[member last_tick_time] for the live debugger.
-func do_tick(delta: float) -> Status:
-	if _sequence_frame_entry != null:
-		var seq_frame := _sequence_frame_entry.get_ref() as BehaviorFrame
-		if seq_frame != null and seq_frame.is_sequence and not seq_frame._is_ticking_sequence:
-			return seq_frame.tick_sequence(delta)
-
+## Public entry point used to run this node: invokes [method tick] (via [method _tick_with_decorator]), handles lifecycle hooks/mute/breakpoint, and records [member last_status]/[member last_tick_time] for the live debugger.[br]
+## Pass [param propagate_next] = [code]false[/code] when executing inline as a step inside a [BehaviorSequenceBlock].
+func do_tick(delta: float, propagate_next: bool = true) -> Status:
 	if breakpoint_enabled:
 		breakpoint
 	
 	if mute_enabled:
-		var muted_status : Status = tick_next(delta) if conditions.is_empty() else tick_condition(delta)
+		var muted_status : Status = Status.SUCCESS if not propagate_next else (tick_next(delta) if conditions.is_empty() else tick_condition(delta))
 		last_status = muted_status
 		last_tick_time = Time.get_ticks_msec()
 		return muted_status
@@ -517,11 +482,9 @@ func do_tick(delta: float) -> Status:
 
 	var status: Status = _tick_with_decorator(delta)
 
-	# Automatic forward propagation: fires tick_next() once, in the exact spot a node's own
-	# tick() used to call it, for any node that (a) finished with SUCCESS, (b) has a single,
-	# unconditional successor (no conditions, no multiple outputs), and (c) hasn't opted out
-	# because it needs to report the successor's *real* status instead of a fixed one.
-	if status == Status.SUCCESS and output and not allows_multiple_outputs and conditions.is_empty() and not _manual_successor_propagation():
+	# Automatic forward propagation: fires tick_next() once for any standalone node that finished with
+	# SUCCESS and has a single, unconditional successor (disabled when running as an inline sequence step).
+	if propagate_next and status == Status.SUCCESS and output and not allows_multiple_outputs and conditions.is_empty() and not _manual_successor_propagation():
 		tick_next(delta)
 	
 	last_status = status
@@ -662,8 +625,7 @@ func _resolve_node(value: Variant) -> Node:
 
 
 
-var _cached_behavior_properties : Array[Dictionary] = []
-var _behavior_properties_cached : bool = false
+static var _script_props_cache : Dictionary[Script, Array] = {}
 
 ## Serializable form of node, for debug purposes.
 func to_debug_info() -> Dictionary:
@@ -727,16 +689,15 @@ func get_condition_source_property() -> StringName:
 	return &""
 
 func get_behavior_property_list() -> Array[Dictionary]:
-	if _behavior_properties_cached:
-		return _cached_behavior_properties
-	_cached_behavior_properties.clear()
-
-	var base_names : Dictionary[StringName, bool] = _get_base_property_names()
-	var excluded : PackedStringArray = get_excluded_properties()
 	var scr := get_script() as Script
 	if scr == null:
-		return _cached_behavior_properties
+		return []
+	if _script_props_cache.has(scr):
+		return _script_props_cache[scr]
 
+	var props : Array[Dictionary] = []
+	var base_names : Dictionary[StringName, bool] = _get_base_property_names()
+	var excluded : PackedStringArray = get_excluded_properties()
 	for p in scr.get_script_property_list():
 		var prop_name := StringName(p["name"])
 		if base_names.has(prop_name) or prop_name in excluded:
@@ -746,10 +707,10 @@ func get_behavior_property_list() -> Array[Dictionary]:
 			continue
 		if (usage & (PROPERTY_USAGE_GROUP | PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_SUBGROUP)) != 0:
 			continue
-		_cached_behavior_properties.append(p)
+		props.append(p)
 
-	_behavior_properties_cached = true
-	return _cached_behavior_properties
+	_script_props_cache[scr] = props
+	return props
 
 func _connect_blackboard_signals() -> void:
 	var graph := get_graph()
@@ -763,3 +724,8 @@ func _on_blackboard_value_changed(key: StringName, _new_value: Variant) -> void:
 
 func supports_decorator() -> bool:
 	return node_category != "access_point_node" and output and conditions.is_empty()
+
+## Returns [code]true[/code] if this node is a linear, single-input/single-output action node that can be stacked inside a [BehaviorSequenceBlock].
+func is_stackable_linear_node() -> bool:
+	return input and output and not allows_multiple_outputs and conditions.is_empty() \
+		and not is_starting_node and self is not BehaviorSequenceBlock

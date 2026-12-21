@@ -8,8 +8,16 @@ signal blackboard_value_changed(key: StringName, value: Variant)
 ##Blackboard with values that don't get shared between different instances of this graph
 @export var blackboard: Array[BlackboardVariable]:
 	set(v):
+		if Engine.is_editor_hint():
+			for old_var in blackboard:
+				if old_var != null:
+					BG.set_signal(old_var.changed, emit_changed, false)
 		if v != null:
 			blackboard = v
+		if Engine.is_editor_hint():
+			for bb_var in blackboard:
+				if bb_var != null:
+					BG.set_signal(bb_var.changed, emit_changed, true)
 		changed.emit()
 
 @export_group("Graph Properties")
@@ -21,6 +29,9 @@ var nodes : Dictionary[StringName,BehaviorNode]:
 		nodes=v
 		for n in nodes.values():
 			if n: n._graph_ref=weakref(self)
+##Purely visual BehaviorFrames contained in this graph
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_READ_ONLY)
+var frames : Dictionary[StringName, BehaviorFrame] = {}
 ##Used for saving purposes, this variable contains a copy of [param connections] from the graph edit. This value gets its value when a graph gets saved
 @export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_READ_ONLY) 
 var connections : Array[Dictionary]
@@ -48,7 +59,7 @@ func allocate_node_id(prefix : String = "n_") -> StringName:
 		next_node_id = 1
 	var candidate := StringName("%s%d" % [prefix, next_node_id])
 	next_node_id += 1
-	while nodes.has(candidate):
+	while nodes.has(candidate) or frames.has(candidate):
 		candidate = StringName("%s%d" % [prefix, next_node_id])
 		next_node_id += 1
 	return candidate
@@ -68,6 +79,16 @@ func remove_node(node: BehaviorNode) -> void:
 	if node == null: return
 	
 	nodes.erase(node.resource_name)
+
+## Registers a visual [BehaviorFrame] in [member frames].
+func add_frame(frame: BehaviorFrame) -> void:
+	if frame == null: return
+	frames[StringName(frame.resource_name)] = frame
+
+## Removes [param frame] from [member frames].
+func remove_frame(frame: BehaviorFrame) -> void:
+	if frame == null: return
+	frames.erase(StringName(frame.resource_name))
 
 func _connection_matches(a: Dictionary, b: Dictionary) -> bool:
 	return (
@@ -153,6 +174,37 @@ func set_agent(n: Node) -> void:
 func get_agent_node() -> BehaviorAgent:
 	return _agent_ref.get_ref() as BehaviorAgent
 
+## Clears successor links on every node, drops connections referencing missing nodes, and rebuilds [member BehaviorNode._next_ref] / [member BehaviorNode.conditions] from [member connections]. Returns the normalized valid connections list.
+func rebuild_links() -> Array[Dictionary]:
+	for node in nodes.values():
+		if node == null:
+			continue
+		node._next_ref.clear()
+		for cond in node.conditions:
+			cond["next"] = null
+
+	var valid : Array[Dictionary] = []
+	for c in connections:
+		var from_name := StringName(c.get("from_node", &""))
+		var to_name := StringName(c.get("to_node", &""))
+		if not nodes.has(from_name) or not nodes.has(to_name):
+			continue
+		var from_node : BehaviorNode = nodes[from_name]
+		var to_node : BehaviorNode = nodes[to_name]
+		if from_node == null or to_node == null:
+			continue
+		var normalized : Dictionary = {
+			"from_node": from_name,
+			"from_port": int(c.get("from_port", 0)),
+			"to_node": to_name,
+			"to_port": int(c.get("to_port", 0)),
+			"keep_alive": false,
+		}
+		valid.append(normalized)
+		from_node.add_next(to_node, normalized["from_port"])
+	connections = valid
+	return valid
+
 ## Prepares a freshly duplicated graph for execution: binds it to [param agent], rebuilds successor links from [member connections] and points every node back to this graph.
 func setup_runtime(agent: Node, source_graph: BehaviorGraph = null) -> void:
 	var graph_path : String = source_graph.resource_path if source_graph != null else resource_path
@@ -167,24 +219,7 @@ func setup_runtime(agent: Node, source_graph: BehaviorGraph = null) -> void:
 		bind_blackboard_variable(blackboard[i])
 	set_agent(agent)
 	_resolved_nodes_cache.clear()
-
-	for node in nodes.values():
-		if node == null: continue
-		node._next_ref.clear()
-		for cond in node.conditions:
-			cond["next"] = null
-	
-	for c in connections:
-		var from_name := StringName(c["from_node"])
-		var to_name := StringName(c["to_node"])
-		if not nodes.has(from_name) or not nodes.has(to_name):
-			continue
-		var from_node : BehaviorNode = nodes[from_name]
-		var to_node : BehaviorNode = nodes[to_name]
-		if from_node == null or to_node == null:
-			continue
-		
-		from_node.add_next(to_node, c["from_port"])
+	rebuild_links()
 	
 	for node in nodes.values():
 		if node == null:
@@ -192,5 +227,10 @@ func setup_runtime(agent: Node, source_graph: BehaviorGraph = null) -> void:
 		node._graph_ref = weakref(self)
 		if not node._blackboard_bindings.is_empty() and node.has_method(&"on_blackboard_property_changed"):
 			node._connect_blackboard_signals()
-		if node is BehaviorFrame and node.is_sequence:
-			node.setup_sequence(self)
+		if node is BehaviorSequenceBlock:
+			for step in (node as BehaviorSequenceBlock).steps:
+				if step == null:
+					continue
+				step._graph_ref = weakref(self)
+				if not step._blackboard_bindings.is_empty() and step.has_method(&"on_blackboard_property_changed"):
+					step._connect_blackboard_signals()

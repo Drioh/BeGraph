@@ -107,9 +107,9 @@ func _enter_tree():
 	var fs_dock = get_editor_interface().get_file_system_dock()
 	fs_dock.files_moved.connect(_on_files_moved)
 	var efs := EditorInterface.get_resource_filesystem()
-	if efs and not efs.filesystem_changed.is_connected(_on_filesystem_changed):
-		efs.filesystem_changed.connect(_on_filesystem_changed)
-	resource_saved.connect(_on_resource_saved)
+	if efs:
+		BG.set_signal(efs.filesystem_changed, _on_filesystem_changed, true)
+	BG.set_signal(resource_saved, _on_resource_saved, true)
 	_sync_settings()
 
 	_debugger_plugin = BehaviorGraphDebuggerPlugin.new()
@@ -137,10 +137,9 @@ func _exit_tree():
 	var fs_dock = get_editor_interface().get_file_system_dock()
 	fs_dock.files_moved.disconnect(_on_files_moved)
 	var efs := EditorInterface.get_resource_filesystem()
-	if efs and efs.filesystem_changed.is_connected(_on_filesystem_changed):
-		efs.filesystem_changed.disconnect(_on_filesystem_changed)
-	if resource_saved.is_connected(_on_resource_saved):
-		resource_saved.disconnect(_on_resource_saved)
+	if efs:
+		BG.set_signal(efs.filesystem_changed, _on_filesystem_changed, false)
+	BG.set_signal(resource_saved, _on_resource_saved, false)
 	_confirm_dialog.queue_free()
 	dock.queue_free()
 

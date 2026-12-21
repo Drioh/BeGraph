@@ -24,9 +24,7 @@ const DEBUG_NODE_SCENE : PackedScene = preload("res://addons/BeGraph/Debug/Behav
 
 ## node name (StringName) -> the [BehaviorGraphDebugNode] visualizing it.
 var _debug_nodes : Dictionary = {}
-## frame name (StringName) -> the [BehaviorGraphDebugFrame] visualizing it.
-var _debug_frames : Dictionary = {}
-## node name (StringName) -> {"status": int, "since": int (msec, on whichever clock recorded it), "condition": int, "settled": bool}.
+## node name (StringName) -> {"status": int, "since": int (msec, on whichever clock recorded it), "condition": int, "steps_status": Array, "settled": bool}.
 var _node_state : Dictionary = {}
 
 ## Same-process mode only: live [BehaviorGraph] polled each frame. Null in data-driven mode.
@@ -93,12 +91,12 @@ func set_graph(graph: BehaviorGraph) -> void:
 	_live_graph = graph
 	
 	for behavior_node in graph.nodes.values():
-		if behavior_node == null or behavior_node is BehaviorFrame: continue
+		if behavior_node == null: continue
 		_add_debug_node_from_info(behavior_node.to_debug_info())
 
-	for behavior_node in graph.nodes.values():
-		if behavior_node is not BehaviorFrame: continue
-		_add_debug_frame_from_info(behavior_node.to_debug_info(graph))
+	for frame_res in graph.frames.values():
+		if frame_res == null: continue
+		_add_debug_frame_from_info(frame_res.to_debug_info())
 	
 	_connect_all(graph.connections)
 	BehaviorGraphLayout.redraw_graph.call_deferred(self)
@@ -128,6 +126,7 @@ func apply_status_delta(deltas: Array) -> void:
 			"status": entry[1],
 			"since": now,
 			"condition": entry[2] if entry.size() > 2 else -1,
+			"steps_status": entry[3] if entry.size() > 3 else [],
 			"settled": false,
 		}
 
@@ -147,7 +146,8 @@ func _process(_delta: float) -> void:
 			if n.last_tick_time != -1:
 				var prev : Variant = _node_state.get(key)
 				if prev == null or int(prev["since"]) != n.last_tick_time:
-					_node_state[key] = {"status": n.last_status, "since": n.last_tick_time, "condition": n.last_ticked_condition, "settled": false}
+					var step_statuses : Array = (n as BehaviorSequenceBlock).get_steps_debug_status() if n is BehaviorSequenceBlock else []
+					_node_state[key] = {"status": n.last_status, "since": n.last_tick_time, "condition": n.last_ticked_condition, "steps_status": step_statuses, "settled": false}
 			var gn : BehaviorGraphDebugNode = _debug_nodes.get(key)
 			if gn != null and n.has_behavior_properties() and _last_live_prop_tick.get(key, -2) != n.last_tick_time:
 				_last_live_prop_tick[key] = n.last_tick_time
@@ -159,8 +159,6 @@ func _process(_delta: float) -> void:
 			continue
 		if _debug_nodes.has(key):
 			_update_status_visual(key, state)
-		elif _debug_frames.has(key):
-			_update_frame_status_visual(key, state)
 
 #region Building
 
@@ -173,7 +171,6 @@ func _clear() -> void:
 		remove_child(child)
 		child.queue_free()
 	_debug_nodes.clear()
-	_debug_frames.clear()
 	_node_state.clear()
 	_live_graph = null
 	_last_live_prop_tick.clear()
@@ -193,33 +190,34 @@ func _add_debug_node_from_info(info: Dictionary) -> void:
 	gn.status_label.modulate.a = 0.4
 	_debug_nodes[key] = gn
 
-## Instantiates [BehaviorGraphDebugFrame] for [param info], attaches enclosed nodes, and sets sequence badges.
+## Instantiates a read-only visual [GraphFrame] for [param info] and attaches enclosed nodes.
 func _add_debug_frame_from_info(info: Dictionary) -> void:
-	var key : StringName = StringName(info["name"])
-	var frame := BehaviorGraphDebugFrame.new()
+	var frame := GraphFrame.new()
 	add_child(frame)
 	move_child(frame, 0)
-	frame.setup(info)
-	_debug_frames[key] = frame
+	frame.name = info["name"]
+	frame.title = info.get("title", "")
+	frame.tint_color = info.get("tint_color", Color(0.28, 0.4, 0.62, 0.7))
+	frame.tint_color_enabled = true
+	frame.position_offset = info.get("position", Vector2.ZERO)
+	frame.size = info.get("size", Vector2(600, 400))
 
+	var autoshrink : bool = bool(info.get("autoshrink", true))
 	var attached : Array = info.get("attached_nodes", [])
 	for element_name in attached:
-		var s_name := StringName(element_name)
-		var node_element : BehaviorGraphDebugNode = _debug_nodes.get(s_name, null)
+		var node_element : BehaviorGraphDebugNode = _debug_nodes.get(StringName(element_name), null)
 		if node_element == null:
 			continue
 		attach_graph_element_to_frame(node_element.name, frame.name)
-		frame.track(node_element)
+		if autoshrink:
+			node_element.resized.connect(func():
+				if is_instance_valid(frame):
+					frame.autoshrink_enabled = false
+					frame.autoshrink_enabled = true
+			, CONNECT_DEFERRED)
 
-	if frame.autoshrink and not attached.is_empty():
+	if autoshrink and not attached.is_empty():
 		frame.autoshrink_enabled = true
-
-	if info.get("is_sequence", false):
-		var seq_order : Array = info.get("sequence_order", [])
-		for i in seq_order.size():
-			var step_node : BehaviorGraphDebugNode = _debug_nodes.get(StringName(seq_order[i]), null)
-			if step_node != null:
-				step_node.set_sequence_index(i + 1)
 
 func _get_category_colors(category: String) -> Array[Color]:
 	var setting_key := "BeGraph/colors/node_colors/%s" % category
@@ -267,6 +265,9 @@ func _update_status_visual(node_name: StringName, state: Dictionary) -> void:
 
 	gn.update_status_text(_status_text(state["status"]))
 	gn.status_label.modulate.a = 0.4 + 0.6 * freshness
+	var step_statuses : Array = state.get("steps_status", [])
+	if not step_statuses.is_empty():
+		gn.update_step_statuses(step_statuses, STATUS_COLORS, idle_color, freshness)
 	if freshness <= 0.0:
 		state["settled"] = true
 
@@ -281,17 +282,6 @@ func _status_text(status: int) -> String:
 func _set_slot_color(gn: GraphNode, slot: int, color: Color) -> void:
 	gn.set("slot/%s/left_color" % slot, color)
 	gn.set("slot/%s/right_color" % slot, color)
-
-## Recolors [param frame_name]'s [BehaviorGraphDebugFrame] from [param state], fading from the status color back to its idle tint.
-func _update_frame_status_visual(frame_name: StringName, state: Dictionary) -> void:
-	var frame : BehaviorGraphDebugFrame = _debug_frames.get(frame_name)
-	if frame == null:
-		return
-	var freshness : float = _compute_freshness(state["since"])
-	var status_color : Color = STATUS_COLORS.get(state["status"], frame.idle_tint)
-	frame.update_status(status_color, freshness)
-	if freshness <= 0.0:
-		state["settled"] = true
 
 func _compute_freshness(since_msec: int) -> float:
 	var age : float = (Time.get_ticks_msec() - since_msec) / 1000.0

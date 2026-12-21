@@ -65,6 +65,12 @@ var _toggle_frame_key: Key = KEY_G
 var _quick_create_hotkeys: Dictionary[Key, String] = {}
 ## Lightweight viewport overlay drawing condition pills on wires and unconnected condition ports.
 var _label_overlay: Control = null
+## Currently selected inner step inside a [BehaviorSequenceBlock] (null when a top-level node or nothing is selected).
+var _selected_step: BehaviorNode = null
+var _selected_step_block: StringName = &""
+## Active vertical snap state while dragging a single stackable linear node.
+var _snap_dragged: BehaviorGraphNodeBase = null
+var _snap_target: Dictionary = {}
 #endregion
 
 ## Emitted whenever the selection changes to a single [BehaviorGraphNodeBase]; carries its
@@ -110,26 +116,23 @@ func _ready() -> void:
 	graph_modified.connect(queue_condition_labels_redraw)
 
 	_apply_graph_settings()
-	if not ProjectSettings.settings_changed.is_connected(_apply_graph_settings):
-		ProjectSettings.settings_changed.connect(_apply_graph_settings)
+	BG.set_signal(ProjectSettings.settings_changed, _apply_graph_settings, true)
 
 	if !Engine.is_editor_hint(): return
 		
 	undo_redo = EditorInterface.get_editor_undo_redo()
 	var fs := EditorInterface.get_resource_filesystem()
 	if fs != null:
-		if not fs.filesystem_changed.is_connected(_on_filesystem_changed):
-			fs.filesystem_changed.connect(_on_filesystem_changed)
+		BG.set_signal(fs.filesystem_changed, _on_filesystem_changed, true)
 		if not fs.is_scanning():
 			_ensure_node_popup.call_deferred()
 
 func _exit_tree() -> void:
-	if ProjectSettings.settings_changed.is_connected(_apply_graph_settings):
-		ProjectSettings.settings_changed.disconnect(_apply_graph_settings)
+	BG.set_signal(ProjectSettings.settings_changed, _apply_graph_settings, false)
 	if Engine.is_editor_hint():
 		var fs := EditorInterface.get_resource_filesystem()
-		if fs != null and fs.filesystem_changed.is_connected(_on_filesystem_changed):
-			fs.filesystem_changed.disconnect(_on_filesystem_changed)
+		if fs != null:
+			BG.set_signal(fs.filesystem_changed, _on_filesystem_changed, false)
 
 func get_orientation() -> int:
 	return _orientation
@@ -140,6 +143,8 @@ func queue_condition_labels_redraw() -> void:
 
 func _on_draw_condition_labels() -> void:
 	BehaviorGraphLayout.draw_condition_labels(_label_overlay, self, _connections_style, _orientation)
+	if not _snap_target.is_empty():
+		BehaviorGraphSequenceBlock.draw_snap_preview(_label_overlay, self, _snap_target)
 
 func _apply_graph_settings() -> void:
 	BehaviorGraphLayout.apply_grid_style(self)
@@ -181,7 +186,7 @@ func _input(event: InputEvent) -> void:
 	var handled : bool = true
 	if not key_event.ctrl_pressed and not key_event.alt_pressed and not key_event.shift_pressed:
 		if key_event.keycode == _focus_key:
-			focus_selection()
+			BehaviorGraphLayout.focus_selection(self)
 		elif key_event.keycode == _mute_key:
 			toggle_selected_nodes_debug_flag(&"mute")
 		elif key_event.keycode == _breakpoint_key:
@@ -234,11 +239,15 @@ func _register_undo_step(is_do: bool, step: Array) -> void:
 ## if at least one selected node does not have it enabled, enables it on all of them; otherwise disables it on all.
 func toggle_selected_nodes_debug_flag(flag: StringName) -> void:
 	var targets : Array[BehaviorNode] = []
-	for gn in _get_selected_nodes():
-		if gn.node == null:
-			continue
-		if (flag == &"mute" and gn.node.mutable) or (flag == &"breakpoint" and gn.node.breakpointable):
-			targets.append(gn.node)
+	if _selected_step != null and is_instance_valid(_selected_step):
+		if (flag == &"mute" and _selected_step.mutable) or (flag == &"breakpoint" and _selected_step.breakpointable):
+			targets.append(_selected_step)
+	else:
+		for gn in _get_selected_nodes():
+			if gn.node == null:
+				continue
+			if (flag == &"mute" and gn.node.mutable) or (flag == &"breakpoint" and gn.node.breakpointable):
+				targets.append(gn.node)
 	if targets.is_empty():
 		return
 	var enable : bool = false
@@ -288,10 +297,6 @@ func _apply_debug_flags(states: Dictionary) -> void:
 		bn.breakpoint_enabled = pair[1]
 		bn.emit_changed()
 
-## Centers [member scroll_offset] on the currently selected [GraphElement]s, or on all [GraphElement]s in the graph if none are selected.
-func focus_selection() -> void:
-	BehaviorGraphLayout.focus_selection(self)
-
 func _quick_create_node(script_path: String) -> void:
 	var mouse_pos : Vector2 = get_local_mouse_position()
 	_last_popup_local_pos = mouse_pos if Rect2(Vector2.ZERO, size).has_point(mouse_pos) else size * 0.5
@@ -317,6 +322,8 @@ func toggle_frame_on_selection() -> void:
 ## Clears the current visual graph (connections and [BehaviorGraphNode] children), loads [param graph] as [member current_graph], and rebuilds it via [method load_nodes] and [method load_connections].
 func set_graph(graph: BehaviorGraph) -> void:
 	current_graph = null
+	_selected_step = null
+	_selected_step_block = &""
 	selected_node_changed.emit(null)
 
 	if connections.size() > 0:
@@ -331,41 +338,16 @@ func set_graph(graph: BehaviorGraph) -> void:
 		queue_condition_labels_redraw()
 		return
 
-	var frames : Array[BehaviorFrame] = []
 	for node_to_load in current_graph.nodes.values():
-		if node_to_load == null: continue
-		node_to_load._next_ref.clear()
-		for cond in node_to_load.conditions:
-			cond["next"] = null
-		if node_to_load is BehaviorFrame:
-			frames.append(node_to_load)
-		else:
+		if node_to_load != null:
 			load_node(node_to_load)
 
-	var valid_connections : Array[Dictionary] = []
-	for connection in current_graph.connections:
-		var from_name := StringName(connection.get("from_node", &""))
-		var to_name := StringName(connection.get("to_node", &""))
-		if not current_graph.nodes.has(from_name) or not current_graph.nodes.has(to_name):
-			continue
-		var normalized : Dictionary = _make_connection(
-			from_name, int(connection.get("from_port", 0)),
-			to_name, int(connection.get("to_port", 0))
-		)
-		valid_connections.append(normalized)
-		var f_bn : BehaviorNode = current_graph.nodes[from_name]
-		var t_bn : BehaviorNode = current_graph.nodes[to_name]
-		if f_bn != null and t_bn != null:
-			f_bn.add_next(t_bn, normalized["from_port"])
-		connect_node(
-			normalized["from_node"], 
-			normalized["from_port"], 
-			normalized["to_node"], 
-			normalized["to_port"])
-	current_graph.connections = valid_connections
+	for c in current_graph.rebuild_links():
+		connect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
 
-	for frame_node in frames:
-		load_frame(frame_node)
+	for frame_node in current_graph.frames.values():
+		if frame_node != null:
+			load_frame(frame_node)
 	queue_condition_labels_redraw()
 
 ## Instantiates the visual node for [param node_to_load], restoring its name and position.[br]
@@ -377,7 +359,7 @@ func load_node(node_to_load : BehaviorNode, register_in_graph : bool = false) ->
 	if register_in_graph:
 		current_graph.add_node(node_to_load)
 
-	var node: BehaviorGraphNodeBase = _scene_for(node_to_load).instantiate()
+	var node: BehaviorGraphNodeBase = BehaviorGraphSequenceBlock.new() if node_to_load is BehaviorSequenceBlock else _scene_for(node_to_load).instantiate()
 	add_child(node)
 	node.name = node_to_load.resource_name
 	node.graph_edit = self
@@ -437,6 +419,12 @@ func prune_invalid_connections_from(graph_node: BehaviorGraphNodeBase) -> void:
 ## still has attached before removing it. Undo restores everything: the resources themselves are
 ## kept alive by the arguments below (never duplicated), so identity/data is exact.
 func _on_delete_nodes_request(nodes: Array[StringName], action_verb: String = "Delete") -> void:
+	if action_verb == "Delete" and _selected_step != null and _selected_step_block != &"" and nodes.size() == 1 and nodes[0] == _selected_step_block:
+		var owner_info : Dictionary = find_step_owner(_selected_step)
+		if not owner_info.is_empty():
+			BehaviorGraphSequenceBlock.remove_step(self, _selected_step_block, int(owner_info["index"]))
+			return
+
 	var to_delete : Array[StringName] = []
 	for n in nodes:
 		var element := get_node_or_null(NodePath(n))
@@ -509,27 +497,88 @@ func _do_add_frame(frame_node: BehaviorFrame) -> BehaviorGraphFrame:
 	var existing := get_node_or_null(NodePath(frame_node.resource_name)) as BehaviorGraphFrame
 	if existing != null:
 		return existing
-	current_graph.add_node(frame_node)
+	current_graph.add_frame(frame_node)
 	return load_frame(frame_node)
 
 func _do_remove_frame(frame_node: BehaviorFrame) -> void:
 	var fname := StringName(frame_node.resource_name)
 	for element_name in get_attached_nodes_of_frame(fname).duplicate():
 		detach_graph_element_from_frame(element_name)
-	current_graph.remove_node(frame_node)
+	current_graph.remove_frame(frame_node)
 	var el := get_node_or_null(NodePath(fname))
 	if el != null:
 		remove_child(el)
 		el.queue_free()
+
+## Shared atomic Undo/Redo primitive for SequenceBlock merge, insert, detach and dissolve operations.
+func _do_swap_graph_batch(remove_nodes: Array[BehaviorNode], remove_conns: Array[Dictionary], add_nodes: Array[BehaviorNode], add_conns: Array[Dictionary]) -> void:
+	_do_disconnect_many(remove_conns)
+	_do_remove_nodes(remove_nodes)
+	_do_load_nodes(add_nodes)
+	_do_connect_many(add_conns)
+	_sync_frame_attachments()
+	_clear_step_selection()
+	selected_node_changed.emit(null)
+
+## Shared atomic Undo/Redo primitive updating a [BehaviorSequenceBlock]'s step list and rebuilding its visual rows.
+func _do_set_block_steps(block_name: StringName, new_steps: Array[BehaviorNode]) -> void:
+	var blk_gn := get_node_or_null(NodePath(block_name)) as BehaviorGraphSequenceBlock
+	if blk_gn == null or blk_gn.node is not BehaviorSequenceBlock:
+		return
+	var blk := blk_gn.node as BehaviorSequenceBlock
+	blk.steps = new_steps.duplicate()
+	blk_gn.rebuild_steps()
+	if _selected_step != null and not blk.steps.has(_selected_step):
+		_clear_step_selection()
+		selected_node_changed.emit(blk)
+	else:
+		blk_gn.highlight_step(_selected_step)
+
+func _clear_step_selection() -> void:
+	if _selected_step_block != &"":
+		var prev_blk := get_node_or_null(NodePath(_selected_step_block)) as BehaviorGraphSequenceBlock
+		if prev_blk != null:
+			prev_blk.highlight_step(null)
+	_selected_step = null
+	_selected_step_block = &""
+
+## Selects an inner [param step] of [param block_gn] (or [param block_gn] itself when [param step] is null) and forwards it to the info panel.
+func select_sequence_step(block_gn: BehaviorGraphSequenceBlock, step: BehaviorNode) -> void:
+	_clear_step_selection()
+	if not block_gn.selected:
+		_deselect_all()
+		block_gn.selected = true
+	if step != null:
+		_selected_step = step
+		_selected_step_block = StringName(block_gn.name)
+		block_gn.highlight_step(step)
+		selected_node_changed.emit(step)
+	else:
+		selected_node_changed.emit(block_gn.node)
+
+## Returns {"block_name", "index", "count"} if [param step] belongs to a [BehaviorSequenceBlock] in the current graph, or {} otherwise.
+func find_step_owner(step: BehaviorNode) -> Dictionary:
+	if step == null:
+		return {}
+	for child in get_children():
+		if child is BehaviorGraphSequenceBlock and child.node is BehaviorSequenceBlock:
+			var blk := child.node as BehaviorSequenceBlock
+			var idx : int = blk.steps.find(step)
+			if idx != -1:
+				return {"block_name": StringName(child.name), "index": idx, "count": blk.steps.size()}
+	return {}
 	
 ## Callback for [signal GraphEdit.node_selected]: forwards the selected node's [BehaviorNode].
 func _on_node_selected(node: Node) -> void:
 	if node is not BehaviorGraphNodeBase: return
-	
+	if node is BehaviorGraphSequenceBlock and _selected_step_block == StringName(node.name) and _selected_step != null:
+		return
+	_clear_step_selection()
 	selected_node_changed.emit(node.node)
 
 ## Callback for [signal GraphEdit.node_deselected]: nothing is selected anymore.
 func _on_node_deselected(_node: Node) -> void:
+	_clear_step_selection()
 	selected_node_changed.emit(null)
 #endregion
 
@@ -670,20 +719,27 @@ func show_node_context_menu(clicked_node: BehaviorGraphNodeBase) -> void:
 
 	var selected := _get_selected_nodes()
 	var has_framed : bool = false
+	var stackable : Array[BehaviorGraphNodeBase] = []
 	for gn in selected:
 		if get_element_frame(gn.name) != null:
 			has_framed = true
-			break
+		if gn.node != null and gn.node.is_stackable_linear_node():
+			stackable.append(gn)
 
 	var menu := PopupMenu.new()
 	menu.add_item("Copy", 0)
 	menu.add_item("Cut", 1)
 	menu.add_separator()
+	if stackable.size() >= 2:
+		menu.add_item("Merge into Sequence Block", 5)
 	menu.add_item("Frame", 2)
 	if has_framed:
 		menu.add_item("Free from Frame", 3)
+	var step_selected : bool = _selected_step != null and StringName(clicked_node.name) == _selected_step_block
 	menu.add_separator()
-	menu.add_item("Delete", 4)
+	menu.add_item("Delete Step" if step_selected else "Delete", 4)
+	if step_selected:
+		menu.add_item("Delete Sequence Block", 6)
 
 	menu.id_pressed.connect(func(id: int):
 		match id:
@@ -692,6 +748,18 @@ func show_node_context_menu(clicked_node: BehaviorGraphNodeBase) -> void:
 			2: create_frame_from_selection()
 			3: detach_selected_nodes_from_frame()
 			4:
+				var names : Array[StringName] = _get_selected_node_names()
+				if not names.is_empty():
+					_on_delete_nodes_request(names)
+			5:
+				stackable.sort_custom(func(a: BehaviorGraphNodeBase, b: BehaviorGraphNodeBase) -> bool:
+					if _orientation == BehaviorGraphLayout.Orientation.HORIZONTAL:
+						return a.position_offset.x < b.position_offset.x
+					return a.position_offset.y < b.position_offset.y
+				)
+				BehaviorGraphSequenceBlock.merge_linear_nodes(self, stackable)
+			6:
+				_clear_step_selection()
 				var names : Array[StringName] = _get_selected_node_names()
 				if not names.is_empty():
 					_on_delete_nodes_request(names)
@@ -743,7 +811,7 @@ func _ensure_node_popup() -> void:
 		_node_popup.id_pressed.connect(_on_node_popup_id_pressed.bind(_node_popup))
 
 	_append_custom_node_paths(_node_popup)
-	_node_popup.popup_hide.connect(_on_node_popup_closed, CONNECT_DEFERRED)
+	_node_popup.popup_hide.connect(func(): _pending_connection_from = {}, CONNECT_DEFERRED)
 	add_child(_node_popup)
 
 func _focus_popup_search_bar(popup: PopupMenu) -> void:
@@ -756,9 +824,6 @@ func _focus_popup_search_bar(popup: PopupMenu) -> void:
 				le.clear()
 			le.grab_focus()
 			break
-
-func _on_node_popup_closed() -> void:
-	_pending_connection_from = {}
 
 ## Appends custom node paths defined in ProjectSettings ([constant CUSTOM_NODES_PATHS_SETTING])
 ## as top-level macro-items named after each pointed folder.
@@ -1052,10 +1117,13 @@ func _generate_unique_node_name(prefix : String = "n_") -> StringName:
 ## Deep-copies [param source] and strips everything tied to the graph it belonged to (successors), so the copy can be wired up from scratch.
 func _clone_behavior_node(source : BehaviorNode) -> BehaviorNode:
 	var copy : BehaviorNode = source.duplicate_deep(Resource.DEEP_DUPLICATE_ALL) as BehaviorNode
-	copy._sequence_frame_entry = null
 	copy._next_ref.clear()
 	for condition in copy.conditions:
 		condition["next"] = null
+	if copy is BehaviorSequenceBlock:
+		for step in (copy as BehaviorSequenceBlock).steps:
+			if step != null:
+				step._next_ref.clear()
 	return copy
 
 func _clone_nodes_and_connections(sources: Array, source_connections: Array, offset: Vector2, valid_bb_keys: Array[StringName] = [], key_aliases: Dictionary = {}) -> Dictionary:
@@ -1147,7 +1215,7 @@ func embed_graph(source: BehaviorGraph, include_access_points: bool = false) -> 
 	var key_aliases : Dictionary = {}
 	for n_key in source.nodes:
 		var src : BehaviorNode = source.nodes[n_key]
-		if src == null or src is BehaviorFrame: continue
+		if src == null: continue
 		if src.node_category == "access_point_node" and not include_access_points: continue
 		
 		key_aliases[src] = StringName(n_key)
@@ -1167,14 +1235,10 @@ func embed_graph(source: BehaviorGraph, include_access_points: bool = false) -> 
 	var copies : Array[BehaviorNode] = cloned["copies"]
 	var new_connections : Array[Dictionary] = cloned["connections"]
 
-	var frame_node := BehaviorFrame.new()
-	var frame_name : StringName = _generate_unique_node_name("_GraphFrame_")
-	frame_node.resource_name = frame_name
-	frame_node.frame_title = _graph_display_name(source)
-	frame_node.position_in_graph = bounds.position + offset - FRAME_PADDING
-	frame_node.frame_size = bounds.size + Vector2(500, 300)
+	var attached_names : Array[StringName] = []
 	for copy in copies:
-		frame_node.attached_nodes.append(copy.resource_name)
+		attached_names.append(StringName(copy.resource_name))
+	var frame_node : BehaviorFrame = _make_frame_resource(_graph_display_name(source), bounds.position + offset - FRAME_PADDING, bounds.size + Vector2(500, 300), attached_names)
 
 	_do_load_nodes(copies)
 	_do_connect_many(new_connections)
@@ -1260,26 +1324,6 @@ func _sync_frame_attachments() -> void:
 			attached.append(element_name)
 		frame.frame.attached_nodes = attached
 
-func set_frame_flag(frame_name: StringName, flag: StringName, enabled: bool) -> void:
-	var frame := get_node_or_null(NodePath(frame_name)) as BehaviorGraphFrame
-	if frame == null or frame.frame == null:
-		return
-	var prev : bool = bool(frame.frame.get(flag))
-	if prev == enabled:
-		return
-	_apply_frame_flag(frame_name, flag, enabled)
-	_commit_undo(
-		"Toggle Frame %s" % ("Sequence" if flag == &"is_sequence" else "Memory"),
-		[[&"_apply_frame_flag", frame_name, flag, enabled]],
-		[[&"_apply_frame_flag", frame_name, flag, prev]]
-	)
-
-func _apply_frame_flag(frame_name: StringName, flag: StringName, enabled: bool) -> void:
-	var frame := get_node_or_null(NodePath(frame_name)) as BehaviorGraphFrame
-	if frame == null or frame.frame == null:
-		return
-	frame.apply_flag(flag, enabled)
-
 func _unbind_blackboard_properties(node: BehaviorNode, keep_if_in: Array[StringName] = []) -> void:
 	for prop in node._blackboard_bindings.keys().duplicate():
 		if keep_if_in.has(StringName(node._blackboard_bindings[prop])): continue
@@ -1289,12 +1333,25 @@ func _unbind_blackboard_properties(node: BehaviorNode, keep_if_in: Array[StringN
 		var dec_key := StringName(node.decorator.get("blackboard_key", &""))
 		if dec_key != &"" and not keep_if_in.has(dec_key):
 			node.decorator["blackboard_key"] = &""
+	if node is BehaviorSequenceBlock:
+		for step in (node as BehaviorSequenceBlock).steps:
+			if step != null:
+				_unbind_blackboard_properties(step, keep_if_in)
 
 func _graph_display_name(graph: BehaviorGraph) -> String:
 	if graph.resource_name != "": return graph.resource_name
 	if graph.resource_path != "": return graph.resource_path.get_file().get_basename()
 	
 	return "Embedded Graph"
+
+func _make_frame_resource(frame_title: String, pos: Vector2, frame_sz: Vector2, attached: Array[StringName] = []) -> BehaviorFrame:
+	var f := BehaviorFrame.new()
+	f.resource_name = _generate_unique_node_name("_GraphFrame_")
+	f.frame_title = frame_title
+	f.position_in_graph = pos
+	f.frame_size = frame_sz
+	f.attached_nodes = attached
+	return f
 
 ## Creates a new frame around the currently selected nodes, as a single undoable action. Nodes
 ## that already belong to another frame are moved to the new one (an element can only be in one
@@ -1312,21 +1369,16 @@ func create_frame_from_selection(frame_title: String = "Frame") -> BehaviorGraph
 	for graph_node in selected:
 		bounds = bounds.merge(Rect2(graph_node.position_offset, graph_node.size))
 
-	var frame_node := BehaviorFrame.new()
-	var frame_name : StringName = _generate_unique_node_name("_GraphFrame_")
-	frame_node.resource_name = frame_name
-	frame_node.frame_title = frame_title
-	frame_node.position_in_graph = bounds.position - FRAME_PADDING
-	frame_node.frame_size = bounds.size + FRAME_PADDING * 2.0
-
 	var previous_frame_of : Dictionary = {}
 	var detach_map : Dictionary = {}
+	var attached : Array[StringName] = []
 	for graph_node in selected:
 		var n := StringName(graph_node.name)
 		var old_frame := get_element_frame(n) as BehaviorGraphFrame
 		previous_frame_of[n] = StringName(old_frame.name) if old_frame != null else &""
 		detach_map[n] = &""
-		frame_node.attached_nodes.append(n)
+		attached.append(n)
+	var frame_node : BehaviorFrame = _make_frame_resource(frame_title, bounds.position - FRAME_PADDING, bounds.size + FRAME_PADDING * 2.0, attached)
 
 	_apply_frame_assignments(detach_map)
 	var frame : BehaviorGraphFrame = _do_add_frame(frame_node)
@@ -1375,14 +1427,57 @@ var _move_start_positions : Dictionary = {}
 
 func _on_begin_node_move() -> void:
 	_move_start_positions.clear()
+	_clear_snap_tracking()
+	var selected_single : BehaviorGraphNodeBase = null
 	for child in get_children():
 		var element := child as GraphElement
 		if element == null or !element.selected: continue
 		_move_start_positions[StringName(element.name)] = element.position_offset
+		if element is BehaviorGraphNodeBase:
+			selected_single = element as BehaviorGraphNodeBase
+	if _orientation == BehaviorGraphLayout.Orientation.VERTICAL and _move_start_positions.size() == 1 \
+			and selected_single != null and selected_single.node != null and selected_single.node.is_stackable_linear_node():
+		_snap_dragged = selected_single
+		BG.set_signal(_snap_dragged.position_offset_changed, _on_dragged_node_moved, true)
+
+func _on_dragged_node_moved() -> void:
+	if _snap_dragged == null or not is_instance_valid(_snap_dragged):
+		return
+	_snap_target = BehaviorGraphSequenceBlock.find_snap_target(self, _snap_dragged)
+	queue_condition_labels_redraw()
+
+func _clear_snap_tracking() -> void:
+	if _snap_dragged != null and is_instance_valid(_snap_dragged):
+		BG.set_signal(_snap_dragged.position_offset_changed, _on_dragged_node_moved, false)
+	_snap_dragged = null
+	if not _snap_target.is_empty():
+		_snap_target.clear()
+		queue_condition_labels_redraw()
 
 func _on_end_node_move() -> void:
 	var start : Dictionary = _move_start_positions
 	_move_start_positions = {}
+	var dragged : BehaviorGraphNodeBase = _snap_dragged
+	var snap : Dictionary = _snap_target.duplicate()
+	_clear_snap_tracking()
+
+	if not snap.is_empty() and dragged != null and is_instance_valid(dragged) and start.has(StringName(dragged.name)):
+		# Restore pre-drag position on the resource so Undo returns the node to where the drag started.
+		dragged.node.position_in_graph = start[StringName(dragged.name)]
+		var target := snap["target"] as BehaviorGraphNodeBase
+		if target != null and is_instance_valid(target):
+			if snap["mode"] == &"merge":
+				var ordered : Array[BehaviorGraphNodeBase] = []
+				if bool(snap["insert_before"]):
+					ordered = [dragged, target]
+				else:
+					ordered = [target, dragged]
+				BehaviorGraphSequenceBlock.merge_linear_nodes(self, ordered)
+				return
+			elif snap["mode"] == &"insert" and target is BehaviorGraphSequenceBlock:
+				BehaviorGraphSequenceBlock.insert_into_block(self, dragged, target as BehaviorGraphSequenceBlock, int(snap["index"]))
+				return
+
 	if start.is_empty(): return
 
 	var end : Dictionary = {}
@@ -1397,6 +1492,15 @@ func _on_end_node_move() -> void:
 	if not moved: return
 
 	_commit_undo("Move", [[&"_apply_positions", end]], [[&"_apply_positions", start]])
+
+func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
+	return data is Dictionary and data.get("type") == &"begraph_step"
+
+func _drop_data(at_position: Vector2, data: Variant) -> void:
+	if not _can_drop_data(at_position, data):
+		return
+	var drop_pos : Vector2 = (at_position + scroll_offset) / zoom
+	BehaviorGraphSequenceBlock.detach_step(self, StringName(data["block"]), int(data["index"]), drop_pos)
 
 ## Applies a name -> position_offset map. Relies on position_offset_changed (already connected in
 ## BehaviorGraphNodeBase/BehaviorGraphFrame) to keep node.position_in_graph / frame.position_in_graph

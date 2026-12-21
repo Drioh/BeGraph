@@ -32,25 +32,14 @@ const LINKED_ICON: Texture2D = preload("res://addons/BeGraph/Icons/link_icon.svg
 @onready var properties_toggle: Button
 @onready var properties_tree: Tree = %PropertiesTree
 
-## Titlebar badge showing the 1-based execution order when this node is inside a Sequence Frame.
-var sequence_badge_label: Label = null
-
 var _allows_multiple_outputs: bool = false
 var _has_conditions: bool = false
 var category: String = ""
 var condition_count: int = 0
 var idle_color: Color = Color(0.5, 0.5, 0.5)
+var _step_dots: Array[ColorRect] = []
 
 func _ready() -> void:
-	sequence_badge_label = Label.new()
-	sequence_badge_label.visible = false
-	sequence_badge_label.add_theme_font_size_override("font_size", 13)
-	if Engine.is_editor_hint() and EditorInterface.get_editor_settings():
-		sequence_badge_label.modulate = EditorInterface.get_editor_settings().get_setting("interface/theme/accent_color")
-	else:
-		sequence_badge_label.modulate = Color(0.3, 0.65, 1.0)
-	get_titlebar_hbox().add_child(sequence_badge_label)
-
 	properties_toggle = Button.new()
 	properties_toggle.toggle_mode=true
 	properties_toggle.flat=true
@@ -74,24 +63,21 @@ func _draw_port(slot_index: int, pos: Vector2i, left: bool, color: Color) -> voi
 	var parent_graph := get_parent() as BehaviorGraphDebugGraph
 	var orientation : int = parent_graph.get_orientation() if parent_graph != null else BehaviorGraphLayout.get_orientation()
 	BehaviorGraphLayout.draw_port(self, slot_index, pos, left, color, is_multi_output_port(left), orientation)
-	
-## Shows or hides the 1-based execution order badge (#1, #2, ...) when inside a Sequence Frame.
-func set_sequence_index(index: int) -> void:
-	if sequence_badge_label == null:
-		return
-	if index > 0:
-		sequence_badge_label.text = " #%d " % index
-		sequence_badge_label.tooltip_text = "Sequence Frame execution step #%d" % index
-		sequence_badge_label.visible = true
-	else:
-		sequence_badge_label.visible = false
-	
 
-## Configures every part of this node from [param info] (the same dictionary shape built by [method BehaviorGraphDebugView._info_from_node] / sent by [method BehaviorGraphDebugBridge._send_graph_structure]): title, subtitle, instruction, breakpoint/mute flags, decorator summary, input/output/condition slots, and the (initially hidden) properties list.
+## Configures every part of this node from [param info] (the same dictionary shape built by [method BehaviorGraphDebugView._info_from_node] / sent by [method BehaviorGraphDebugBridge._send_graph_structure]): title, subtitle, instruction, breakpoint/mute flags, decorator summary, input/output/condition slots, sequence block steps, and the (initially hidden) properties list.
 func setup(info: Dictionary) -> void:
 	name = info["name"]
 	title = info["name"]
-	subtitle_label.text = info.get("display_name", info.get("category", ""))
+	var sub_text : String = String(info.get("display_name", info.get("category", "")))
+	if bool(info.get("is_sequence_block", false)):
+		var tags : PackedStringArray = PackedStringArray()
+		if bool(info.get("memory", false)):
+			tags.append("MEM")
+		if not bool(info.get("stop_on_failure", true)):
+			tags.append("CONT")
+		if not tags.is_empty():
+			sub_text += " [%s]" % ", ".join(tags)
+	subtitle_label.text = sub_text
 
 	var instruction: String = info.get("instruction", "")
 	instruction_label.visible = instruction != ""
@@ -123,6 +109,53 @@ func setup(info: Dictionary) -> void:
 	var properties: Array = info.get("behavior_properties", [])
 	properties_toggle.visible = not properties.is_empty()
 	_build_properties(properties)
+	if bool(info.get("is_sequence_block", false)):
+		_build_sequence_steps(info.get("steps", []))
+
+func _build_sequence_steps(steps_info: Array) -> void:
+	_step_dots.clear()
+	if steps_info.is_empty():
+		return
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 3)
+	main_row.add_child(box)
+	for i in steps_info.size():
+		var s : Dictionary = steps_info[i]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		if bool(s.get("mute_enabled", false)):
+			row.modulate.a = 0.45
+		var dot := ColorRect.new()
+		dot.custom_minimum_size = Vector2(8.0, 8.0)
+		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		dot.color = Color(0.45, 0.45, 0.45, 0.8)
+		row.add_child(dot)
+		_step_dots.append(dot)
+		var lbl := Label.new()
+		var text : String = String(s.get("instruction", ""))
+		if text.is_empty():
+			text = String(s.get("display_name", s.get("name", "")))
+		var prefix : String = "#%d " % (i + 1)
+		if bool(s.get("breakpoint_enabled", false)):
+			prefix += "[BP] "
+		lbl.text = prefix + text
+		lbl.add_theme_font_size_override("font_size", 12)
+		lbl.clip_text = true
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var dec_summary : String = BG.format_decorator_summary(s.get("decorator", {}))
+		if not dec_summary.is_empty():
+			lbl.tooltip_text = dec_summary
+		row.add_child(lbl)
+		box.add_child(row)
+	reset_size.call_deferred()
+
+## Updates the per-step live status dots for a [BehaviorSequenceBlock].
+func update_step_statuses(step_statuses: Array, status_colors: Dictionary, idle: Color, freshness: float) -> void:
+	var n : int = mini(_step_dots.size(), step_statuses.size())
+	for i in n:
+		var st : int = int(step_statuses[i])
+		var target : Color = status_colors.get(st, idle)
+		_step_dots[i].color = idle.lerp(target, freshness) if st != -1 else Color(0.45, 0.45, 0.45, 0.8)
 
 ## Shows a short human-readable summary of [param decorator] in [member decorator_label], or hides it when no decorator is active.
 func _set_decorator_info(decorator: Dictionary) -> void:

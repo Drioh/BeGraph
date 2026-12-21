@@ -50,24 +50,23 @@ var _decorator_section: VBoxContainer
 var _decorator_type_option: OptionButton
 var _decorator_fields: VBoxContainer
 var _skip_next_decorator_refresh: bool = false
+var _step_up_button: Button
+var _step_down_button: Button
+var _step_detach_button: Button
+var _step_remove_button: Button
 
 func _ready() -> void:
-	if inspect_code_button and not inspect_code_button.pressed.is_connected(_on_inspect_code_pressed):
-		inspect_code_button.pressed.connect(_on_inspect_code_pressed)
+	if inspect_code_button:
+		BG.set_signal(inspect_code_button.pressed, _on_inspect_code_pressed, true)
 	breakpoint_button.toggled.connect(_on_debug_flag_toggled.bind(&"breakpoint"))
 	mute_button.toggled.connect(_on_debug_flag_toggled.bind(&"mute"))
 	free_from_frame_button.pressed.connect(_on_free_from_frame_pressed)
+	_build_step_action_buttons()
 	_build_decorator_section()
-	if Engine.is_editor_hint():
-		EditorInterface.get_inspector().property_edited.connect(_on_inspector_property_edited)
 	clear()
 
 func _exit_tree() -> void:
 	_disconnect_current_node()
-	if Engine.is_editor_hint():
-		var inspector := EditorInterface.get_inspector()
-		if inspector.property_edited.is_connected(_on_inspector_property_edited):
-			inspector.property_edited.disconnect(_on_inspector_property_edited)
 
 func _on_inspect_code_pressed() -> void:
 	if _current_node == null or not Engine.is_editor_hint():
@@ -88,15 +87,12 @@ func show_node(node: BehaviorNode, blackboard: Array[BlackboardVariable]) -> voi
 		return
 
 	_current_node = node
-	if not node.conditions_changed.is_connected(_on_node_structure_changed):
-		node.conditions_changed.connect(_on_node_structure_changed, CONNECT_DEFERRED)
-	if not node.changed.is_connected(_refresh_action_buttons):
-		node.changed.connect(_refresh_action_buttons)
-	if not node.decorator_changed.is_connected(_refresh_decorator):
-		node.decorator_changed.connect(_refresh_decorator, CONNECT_DEFERRED)
+	BG.set_signal(node.conditions_changed, _on_node_structure_changed, true, CONNECT_DEFERRED)
+	BG.set_signal(node.changed, _refresh_action_buttons, true)
+	BG.set_signal(node.decorator_changed, _refresh_decorator, true, CONNECT_DEFERRED)
 	_parent_graph = node.get_graph()
-	if _parent_graph != null and not _parent_graph.changed.is_connected(_on_parent_graph_changed):
-		_parent_graph.changed.connect(_on_parent_graph_changed, CONNECT_DEFERRED)
+	if _parent_graph != null:
+		BG.set_signal(_parent_graph.changed, _on_parent_graph_changed, true, CONNECT_DEFERRED)
 
 	empty_label.hide()
 	scroll.show()
@@ -125,7 +121,6 @@ func show_node(node: BehaviorNode, blackboard: Array[BlackboardVariable]) -> voi
 	if has_display_info:
 		info_label.text = const_map["DISPLAY_INFO"]
 
-	node._behavior_properties_cached = false
 	_refresh_properties(true)
 	_refresh_conditions()
 	_refresh_decorator()
@@ -154,9 +149,57 @@ func _refresh_action_buttons() -> void:
 	breakpoint_button.set_pressed_no_signal(_current_node.breakpoint_enabled)
 	mute_button.visible = _current_node.mutable
 	mute_button.set_pressed_no_signal(_current_node.mute_enabled)
-	var is_framed : bool = graph_edit != null and graph_edit.get_element_frame(_current_node.resource_name) != null
+	var step_owner : Dictionary = graph_edit.find_step_owner(_current_node) if graph_edit != null else {}
+	var in_block : bool = not step_owner.is_empty()
+	var is_framed : bool = not in_block and graph_edit != null and graph_edit.get_element_frame(_current_node.resource_name) != null
 	free_from_frame_button.visible = is_framed
-	node_actions_container.visible = breakpoint_button.visible or mute_button.visible or free_from_frame_button.visible
+	if _step_up_button != null:
+		_step_up_button.visible = in_block
+		_step_down_button.visible = in_block
+		_step_detach_button.visible = in_block
+		_step_remove_button.visible = in_block
+		if in_block:
+			var idx : int = int(step_owner["index"])
+			var count : int = int(step_owner["count"])
+			_step_up_button.disabled = idx <= 0
+			_step_down_button.disabled = idx >= count - 1
+	node_actions_container.visible = breakpoint_button.visible or mute_button.visible or free_from_frame_button.visible or in_block
+
+func _build_step_action_buttons() -> void:
+	_step_up_button = _make_step_button("↑", "Move Step Up", func(): _run_step_action(&"up"))
+	_step_down_button = _make_step_button("↓", "Move Step Down", func(): _run_step_action(&"down"))
+	_step_detach_button = _make_step_button("Detach", "Detach Step into Standalone Node", func(): _run_step_action(&"detach"))
+	_step_remove_button = _make_step_button("Remove", "Remove Step from Sequence Block", func(): _run_step_action(&"remove"))
+
+func _make_step_button(text: String, tip: String, cb: Callable) -> Button:
+	var btn := Button.new()
+	btn.text = text
+	btn.tooltip_text = tip
+	btn.visible = false
+	btn.pressed.connect(cb)
+	node_actions_container.add_child(btn)
+	return btn
+
+func _run_step_action(action: StringName) -> void:
+	if _current_node == null or graph_edit == null:
+		return
+	var info : Dictionary = graph_edit.find_step_owner(_current_node)
+	if info.is_empty():
+		return
+	var blk_name : StringName = info["block_name"]
+	var idx : int = int(info["index"])
+	match action:
+		&"up":
+			BehaviorGraphSequenceBlock.reorder_step(graph_edit, blk_name, idx, idx - 1)
+		&"down":
+			BehaviorGraphSequenceBlock.reorder_step(graph_edit, blk_name, idx, idx + 1)
+		&"detach":
+			var blk_gn := graph_edit.get_node_or_null(NodePath(blk_name)) as GraphElement
+			var pos : Vector2 = (blk_gn.position_offset + Vector2(blk_gn.size.x + 40.0, 0.0)) if blk_gn != null else Vector2.ZERO
+			BehaviorGraphSequenceBlock.detach_step(graph_edit, blk_name, idx, pos)
+		&"remove":
+			BehaviorGraphSequenceBlock.remove_step(graph_edit, blk_name, idx)
+	_refresh_action_buttons()
 
 func _on_debug_flag_toggled(pressed: bool, flag: StringName) -> void:
 	if _current_node == null or graph_edit == null:
@@ -173,8 +216,8 @@ func _on_free_from_frame_pressed() -> void:
 ## Resets the panel to its "nothing selected" state.
 func clear() -> void:
 	_disconnect_current_node()
-	_clear_container(properties_container)
-	_clear_container(conditions_container)
+	BG.clear_children(properties_container)
+	BG.clear_children(conditions_container)
 	if _decorator_section != null:
 		_decorator_section.hide()
 	instruction_label.text = ""
@@ -189,14 +232,11 @@ func clear() -> void:
 ## Disconnects [member _current_node] and [member _parent_graph] signals, if connected.
 func _disconnect_current_node() -> void:
 	if _current_node != null:
-		if _current_node.conditions_changed.is_connected(_on_node_structure_changed):
-			_current_node.conditions_changed.disconnect(_on_node_structure_changed)
-		if _current_node.changed.is_connected(_refresh_action_buttons):
-			_current_node.changed.disconnect(_refresh_action_buttons)
-		if _current_node.decorator_changed.is_connected(_refresh_decorator):
-			_current_node.decorator_changed.disconnect(_refresh_decorator)
-	if _parent_graph != null and _parent_graph.changed.is_connected(_on_parent_graph_changed):
-		_parent_graph.changed.disconnect(_on_parent_graph_changed)
+		BG.set_signal(_current_node.conditions_changed, _on_node_structure_changed, false)
+		BG.set_signal(_current_node.changed, _refresh_action_buttons, false)
+		BG.set_signal(_current_node.decorator_changed, _refresh_decorator, false)
+	if _parent_graph != null:
+		BG.set_signal(_parent_graph.changed, _on_parent_graph_changed, false)
 	_current_node = null
 	_parent_graph = null
 	_property_signature.clear()
@@ -212,16 +252,9 @@ func _on_parent_graph_changed() -> void:
 	if _current_node == null or _parent_graph == null:
 		return
 	_blackboard = _parent_graph.blackboard
-	_current_node._behavior_properties_cached = false
 	_refresh_properties(false)
 	if String(_current_node.decorator.get("type", "none")) == "condition":
 		_refresh_decorator()
-
-func _on_inspector_property_edited(property: String) -> void:
-	if property == "name" and _current_node != null and _parent_graph != null:
-		var edited := EditorInterface.get_inspector().get_edited_object()
-		if edited is BlackboardVariable and _parent_graph.blackboard.has(edited):
-			_on_parent_graph_changed()
 
 func _refresh_properties(force: bool) -> void:
 	if _current_node == null:
@@ -233,7 +266,7 @@ func _refresh_properties(force: bool) -> void:
 	if not force and sig == _property_signature:
 		return
 	_property_signature = sig
-	_clear_container(properties_container)
+	BG.clear_children(properties_container)
 	var has_properties : bool = not props.is_empty()
 	properties_caption_container.visible = has_properties
 	properties_container.visible = has_properties
@@ -242,7 +275,7 @@ func _refresh_properties(force: bool) -> void:
 
 ## Rebuilds [member _conditions_container] from [member _current_node]'s [member BehaviorNode.conditions].
 func _refresh_conditions() -> void:
-	_clear_container(conditions_container)
+	BG.clear_children(conditions_container)
 	if _current_node == null:
 		return
 	
@@ -368,7 +401,7 @@ func _refresh_decorator() -> void:
 	var dec : Dictionary = _current_node.decorator
 	var dec_type : String = String(dec.get("type", "none"))
 	_decorator_type_option.select(maxi(0, DECORATOR_TYPES.find(dec_type)))
-	_clear_container(_decorator_fields)
+	BG.clear_children(_decorator_fields)
 
 	match dec_type:
 		"force":
@@ -434,9 +467,3 @@ func _add_dec_option(label_text: String, field: String, items: PackedStringArray
 	opt.select(clampi(selected_idx, 0, maxi(0, items.size() - 1)))
 	opt.item_selected.connect(func(i: int): _set_decorator_field_undoable(field, i))
 	_add_dec_row(label_text, opt)
-
-## Removes every child from [param container].
-func _clear_container(container: Node) -> void:
-	for child in container.get_children():
-		container.remove_child(child)
-		child.queue_free()

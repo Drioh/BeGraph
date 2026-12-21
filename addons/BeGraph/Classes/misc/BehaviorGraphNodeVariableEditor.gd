@@ -70,34 +70,18 @@ var linked_property : BlackboardVariable = null:
 
 func _set_linked_signals(v: BlackboardVariable, connect_it: bool) -> void:
 	if v != null and is_instance_valid(v):
-		if connect_it:
-			if not v.name_changed.is_connected(update_bb_name):
-				v.name_changed.connect(update_bb_name)
-			if not v.value_changed.is_connected(update_bb_value):
-				v.value_changed.connect(update_bb_value)
-		else:
-			if v.name_changed.is_connected(update_bb_name):
-				v.name_changed.disconnect(update_bb_name)
-			if v.value_changed.is_connected(update_bb_value):
-				v.value_changed.disconnect(update_bb_value)
+		BG.set_signal(v.name_changed, update_bb_name, connect_it)
+		BG.set_signal(v.value_changed, update_bb_value, connect_it)
 	var graph : BehaviorGraph = node.get_graph() if node != null else null
-	if graph == null:
-		return
-	if connect_it and v != null:
-		if not graph.changed.is_connected(_on_graph_changed):
-			graph.changed.connect(_on_graph_changed)
-	elif not connect_it and graph.changed.is_connected(_on_graph_changed):
-		graph.changed.disconnect(_on_graph_changed)
+	if graph != null:
+		BG.set_signal(graph.changed, _on_graph_changed, connect_it and v != null)
 
 func _exit_tree() -> void:
 	_set_linked_signals(linked_property, false)
 	if node != null and is_instance_valid(node):
-		if node.changed.is_connected(_on_node_changed):
-			node.changed.disconnect(_on_node_changed)
-		if node.blackboard_key_set.is_connected(sync_blackboard_keys):
-			node.blackboard_key_set.disconnect(sync_blackboard_keys)
-		if node.conditions_changed.is_connected(_on_conditions_changed):
-			node.conditions_changed.disconnect(_on_conditions_changed)
+		BG.set_signal(node.changed, _on_node_changed, false)
+		BG.set_signal(node.blackboard_key_set, sync_blackboard_keys, false)
+		BG.set_signal(node.conditions_changed, _on_conditions_changed, false)
 
 func _on_node_changed() -> void:
 	if is_instance_valid(var_property_editor):
@@ -140,34 +124,24 @@ func setup_variable_editor(n : BehaviorNode,property:Dictionary,bb:Array[Blackbo
 	size_flags_horizontal = Control.SIZE_SHRINK_BEGIN if inline_mode else Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	
-	if not node.changed.is_connected(_on_node_changed):
-		node.changed.connect(_on_node_changed, CONNECT_DEFERRED)
-	if not node.blackboard_key_set.is_connected(sync_blackboard_keys):
-		node.blackboard_key_set.connect(sync_blackboard_keys)
-	if not node.conditions_changed.is_connected(_on_conditions_changed):
-		node.conditions_changed.connect(_on_conditions_changed, CONNECT_DEFERRED)
+	BG.set_signal(node.changed, _on_node_changed, true, CONNECT_DEFERRED)
+	BG.set_signal(node.blackboard_key_set, sync_blackboard_keys, true)
+	BG.set_signal(node.conditions_changed, _on_conditions_changed, true, CONNECT_DEFERRED)
 	
-	bb_link_button.about_to_popup.connect(_populate_popup,CONNECT_DEFERRED)
+	bb_link_button.about_to_popup.connect(_populate_popup, CONNECT_DEFERRED)
 	bb_unlink_button.pressed.connect(_on_unlink_pressed)
 	
 	popup.index_pressed.connect(_on_popup_index_pressed)
 	popup.clear()
 	
 	var saved_key: StringName = node.get_blackboard_key(key)
-	if saved_key == &"":
-		return true
-
-	var graph : BehaviorGraph = node.get_graph()
-	var found : BlackboardVariable = graph.get_blackboard_property(saved_key) if graph != null else null
-	if found == null:
-		for v in bb:
-			if v != null and v.name == saved_key:
-				found = v
-				break
-	if found != null:
-		linked_property = found
-		bb_reference.text = saved_key
-		linked = true
+	if saved_key != &"":
+		sync_blackboard_keys(key, saved_key)
+		if linked_property == null:
+			for v in bb:
+				if v != null and v.name == saved_key:
+					linked_property = v
+					break
 	return true
 
 ## Rebuilds [member var_property_editor] from scratch using the [param property] info dictionary.[br]

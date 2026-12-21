@@ -109,7 +109,6 @@ func _find_entry(graph : BehaviorGraph, wanted : String) -> BehaviorNode:
 	return null
 
 func _invalidate_params() -> void:
-	_behavior_properties_cached = false
 	notify_property_list_changed.call_deferred()
 	conditions_changed.emit()
 
@@ -142,11 +141,9 @@ func _build_param_properties() -> Array[Dictionary]:
 	return ret
 
 func get_behavior_property_list() -> Array[Dictionary]:
-	if _behavior_properties_cached:
-		return _cached_behavior_properties
-	super()
-	_cached_behavior_properties.append_array(_build_param_properties())
-	return _cached_behavior_properties
+	var props : Array[Dictionary] = super.get_behavior_property_list().duplicate()
+	props.append_array(_build_param_properties())
+	return props
 
 func _get_property_list() -> Array[Dictionary]:
 	return _build_param_properties()

@@ -1,4 +1,4 @@
-class_name BG extends Node
+class_name BG extends RefCounted
 
 const OBP : String = "overridable_blackboard_properties"
 
@@ -57,6 +57,20 @@ static func clean_key(key:String)->StringName:
 
 static func is_type_compatible(source_type: int, target_type: int) -> bool:
 	return source_type == target_type or source_type == TYPE_NIL or target_type == TYPE_NIL or source_type in CONVERSION_DICT.get(target_type, [])
+
+## Removes and frees every child of [param parent].
+static func clear_children(parent: Node) -> void:
+	for child in parent.get_children():
+		parent.remove_child(child)
+		child.queue_free()
+
+## Idempotently connects or disconnects [param cb] on [param sig].
+static func set_signal(sig: Signal, cb: Callable, enable: bool, flags: int = 0) -> void:
+	if enable:
+		if not sig.is_connected(cb):
+			sig.connect(cb, flags)
+	elif sig.is_connected(cb):
+		sig.disconnect(cb)
 
 ## Reads a key name from [ProjectSettings] at [param setting_path] and converts it to a [enum Key], falling back to [param fallback] with a warning if invalid.
 static func resolve_keycode_setting(setting_path: String, default_name: String, fallback: Key) -> Key:
@@ -130,6 +144,10 @@ static func save_working_copy(working: BehaviorGraph, graph_edit: GraphEdit, tar
 			for cond in bn.conditions:
 				cond["next"] = null
 
+	for key in snapshot.frames.keys():
+		if snapshot.frames[key] == null:
+			snapshot.frames.erase(key)
+
 	var clean_connections : Array[Dictionary] = []
 	for c in (graph_edit.get_connection_list() if graph_edit != null else snapshot.connections):
 		var from_n := StringName(c.get("from_node", &""))
@@ -145,6 +163,7 @@ static func save_working_copy(working: BehaviorGraph, graph_edit: GraphEdit, tar
 		target.next_node_id = snapshot.next_node_id
 		target.blackboard = snapshot.blackboard
 		target.nodes = snapshot.nodes
+		target.frames = snapshot.frames
 	target.connections = clean_connections
 	if target.resource_path != target_path:
 		target.take_over_path(target_path)

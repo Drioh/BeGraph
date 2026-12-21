@@ -1,67 +1,54 @@
 @tool
-## Visual [GraphNode] for a [BehaviorComment]: sharp-edged colored box with a TITLE ([LineEdit]) and a COMMENT ([TextEdit]), plus a [ColorPickerButton] in the titlebar bound to [member BehaviorComment.color]. No slots: comments don't connect to anything.
+## Visual [GraphNode] for a [BehaviorComment]: sharp-edged colored box with an editable titlebar and body. No slots.
 extends BehaviorGraphNodeBase
 
 @onready var comment_edit: TextEdit = %CommentEdit
 
-var title_edit: LineEdit = LineEdit.new()
-var color_picker_button : ColorPickerButton = ColorPickerButton.new()
+var title_edit: LineEdit
+var color_picker_button: ColorPickerButton
 
 func _on_node_set() -> void:
-	var comment: BehaviorComment = node
-	title_edit.text = comment.comment_title
+	var comment : BehaviorComment = node
 	comment_edit.text = comment.comment_text
-	
-	resizable=true
-	resize_end.connect(func(p):
-		comment.node_size=size
-		)
-	
-	var bg_col :Color = ProjectSettings.get_setting(comment.background_color)
-	var bd_col :Color = ProjectSettings.get_setting(comment.border_color)
-	
+	comment_edit.text_changed.connect(func():
+		comment.comment_text = comment_edit.text
+		if graph_edit != null: graph_edit.graph_modified.emit())
+
+	resizable = true
+	resize_end.connect(func(_s):
+		comment.node_size = size
+		if graph_edit != null:
+			graph_edit.graph_modified.emit())
+
+	var bg_col : Color = ProjectSettings.get_setting(comment.background_color)
+	var bd_col : Color = ProjectSettings.get_setting(comment.border_color)
 	BehaviorGraphLayout.apply_node_colors(self, bg_col, bd_col, false)
-	
+
 	var tb : HBoxContainer = get_titlebar_hbox()
 	tb.custom_maximum_size.y = -1
-
-	tb.get_child(0).queue_free()
-	
-	title_edit.flat=true
-	title_edit.placeholder_text="Comment Title"
-	title_edit.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	title_edit.add_theme_font_size_override("font_size",18)
-	tb.add_child(title_edit)
-	title_edit.text_changed.connect(func(t: String): comment.comment_title = t)
-	comment_edit.text_changed.connect(func(): comment.comment_text = comment_edit.text)
-	
-	tb.add_child(VSeparator.new())
-	
-	color_picker_button.custom_minimum_size=Vector2(48,28)
-	color_picker_button.color = bg_col
-	color_picker_button.flat=true
-	color_picker_button.edit_intensity=false
-	tb.add_child(color_picker_button)
-
-	color_picker_button.get_picker().color_changed.connect(func(c: Color):
-		BehaviorGraphLayout.apply_node_colors(self, c, c.lightened(0.35), false)
+	var controls : Array = BehaviorGraphLayout.setup_editable_titlebar(
+		tb, comment.comment_title, "Comment Title", bg_col,
+		func(t: String):
+			comment.comment_title = t
+			if graph_edit != null:
+				graph_edit.graph_modified.emit(),
+		func(c: Color): BehaviorGraphLayout.apply_node_colors(self, c, c.lightened(0.35), false)
 	)
-	
+	title_edit = controls[0] as LineEdit
+	color_picker_button = controls[1] as ColorPickerButton
+
 	comment.changed.connect(_sync_from_node, CONNECT_DEFERRED)
-	
 	if comment.node_size:
-		size=comment.node_size
+		size = comment.node_size
 
-## Realigns the controls if the resource is modified from the inspector (edit button).
+## Realigns the controls if the resource is modified from the inspector.
 func _sync_from_node() -> void:
-	var comment: BehaviorComment = node
-	
-	if title_edit.text != comment.comment_title: 
+	var comment : BehaviorComment = node
+	if title_edit.text != comment.comment_title:
 		title_edit.text = comment.comment_title
-	if comment_edit.text != comment.comment_text: 
+	if comment_edit.text != comment.comment_text:
 		comment_edit.text = comment.comment_text
-	var bg_col :Color = ProjectSettings.get_setting(comment.background_color)
-
+	var bg_col : Color = ProjectSettings.get_setting(comment.background_color)
 	if color_picker_button.color != bg_col:
 		color_picker_button.color = bg_col
 		BehaviorGraphLayout.apply_node_colors(self, bg_col, bg_col.lightened(0.35), false)

@@ -10,7 +10,7 @@ const BEHAVIOR_GRAPH_NODE_VARIABLE = preload("uid://bup4fdlymdgmo")
 
 func _on_node_set() -> void:
 	tooltip_text = node.instruction
-	_render_placeholders(node.instruction, h_flow_container)
+	render_instruction_placeholders(node, graph_edit, h_flow_container, node.instruction)
 	
 	if node.conditions.size() > 0:
 		set_conditions()
@@ -67,26 +67,25 @@ func _clear_condition_rows() -> void:
 		remove_child(child)
 		child.queue_free()
 
-func _render_placeholders(text: String, container: Control) -> void:
-	for child in container.get_children():
-		container.remove_child(child)
-		child.queue_free()
-	
-	var last_end := 0
+## Renders [param text] into [param container] as plain [Label]s mixed with inline [BehaviorGraphNodeVariableEditor]s for each [code]{placeholder}[/code] token. Shared by [BehaviorGraphNode] and [BehaviorGraphSequenceBlock].
+static func render_instruction_placeholders(bn: BehaviorNode, edit: BehaviorGraphEdit, container: HFlowContainer, text: String) -> void:
+	BG.clear_children(container)
+
+	var last_end : int = 0
 	for m in BehaviorGraphLayout.get_placeholder_regex().search_all(text):
-		var start := m.get_start()
-		var key := m.get_string(1)
+		var start : int = m.get_start()
+		var key : String = m.get_string(1)
 		if start > last_end:
 			_add_label(text.substr(last_end, start - last_end), container)
-		_add_placeholder_value(key, m.get_string(0), container)
+		_add_placeholder_value(bn, edit, key, m.get_string(0), container)
 		last_end = m.get_end()
-		
+
 	if last_end < text.length():
 		_add_label(text.substr(last_end, text.length() - last_end), container)
 
-func _add_placeholder_value(key: String, raw_match: String, container: Control) -> void:
-	var prop_info : Variant = node.get_node_property_info(key)
-	var variable : Variant = node.get(key)
+static func _add_placeholder_value(bn: BehaviorNode, edit: BehaviorGraphEdit, key: String, raw_match: String, container: HFlowContainer) -> void:
+	var prop_info : Variant = bn.get_node_property_info(key)
+	var variable : Variant = bn.get(key)
 	var allows_null : bool = prop_info is Dictionary and (
 		int(prop_info["type"]) == TYPE_OBJECT
 		or (int(prop_info["usage"]) & PROPERTY_USAGE_NIL_IS_VARIANT) != 0
@@ -96,9 +95,9 @@ func _add_placeholder_value(key: String, raw_match: String, container: Control) 
 		_add_label(raw_match, container, true)
 		return
 
-	_add_inline_control(key, variable, container)
+	_add_inline_control(bn, edit, key, variable, prop_info as Dictionary, container)
 
-func _add_label(segment: String, container: HFlowContainer, is_null: bool = false) -> void:
+static func _add_label(segment: String, container: HFlowContainer, is_null: bool = false) -> void:
 	if segment.is_empty(): return
 	var l := Label.new()
 	l.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -115,14 +114,14 @@ func _add_label(segment: String, container: HFlowContainer, is_null: bool = fals
 
 	container.add_child(l)
 
-func _add_inline_control(key: String, value: Variant, container: HFlowContainer) -> void:
+static func _add_inline_control(bn: BehaviorNode, edit: BehaviorGraphEdit, key: String, value: Variant, associated_property: Dictionary, container: HFlowContainer) -> void:
 	var control: BehaviorGraphNodeVariableEditor = BEHAVIOR_GRAPH_NODE_VARIABLE.instantiate()
 	control.inline_mode = true
 	container.add_child(control)
-	control.graph_edit = graph_edit
-	var associated_property: Dictionary = node.get_node_property_info(key)
+	control.graph_edit = edit
 
-	if not control.setup_variable_editor(node, associated_property, graph_edit.current_graph.blackboard):
+	var bb : Array[BlackboardVariable] = edit.current_graph.blackboard if (edit != null and edit.current_graph != null) else [] as Array[BlackboardVariable]
+	if not control.setup_variable_editor(bn, associated_property, bb):
 		push_warning("No available editor for \"%s\" (type %s)" % [key, typeof(value)])
 		_add_label("{%s}" % key, container)
 		control.queue_free()

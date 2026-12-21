@@ -166,7 +166,7 @@ func _refresh_running_only() -> void:
 func _refresh_running_label(graph: BehaviorGraph) -> void:
 	var running : Array[String] = []
 	for node in graph.nodes.values():
-		if node == null or node is BehaviorFrame:
+		if node == null:
 			continue
 		if node.last_status == BehaviorNode.Status.RUNNING:
 			running.append(String(node.resource_name))

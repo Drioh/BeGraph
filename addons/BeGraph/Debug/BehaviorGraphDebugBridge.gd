@@ -61,8 +61,8 @@ func _broadcast() -> void:
 
 ## Sends [param graph]'s full structure (once per agent): every node's name/category/display name/input-output flags/graph position/condition texts/instruction/behavior properties, the connection list, and the full blackboard snapshot. Matches the dictionary shape [method BehaviorGraphDebugView._add_debug_node_from_info] expects.
 func _send_graph_structure(path: String, graph: BehaviorGraph, graph_name : String) -> void:
-	var nodes_data : Array = graph.nodes.values().filter(func(n): return n is not BehaviorFrame).map(func(n: BehaviorNode): return n.to_debug_info())
-	var frames_data : Array = graph.nodes.values().filter(func(n): return n is BehaviorFrame).map(func(f: BehaviorFrame): return f.to_debug_info(graph))
+	var nodes_data : Array = graph.nodes.values().map(func(n: BehaviorNode): return n.to_debug_info())
+	var frames_data : Array = graph.frames.values().map(func(f: BehaviorFrame): return f.to_debug_info())
 	var connections_data : Array = graph.connections.map(func(c: Dictionary): return {
 		"from_node": String(c["from_node"]), "from_port": c["from_port"],
 		"to_node": String(c["to_node"]), "to_port": c["to_port"],
@@ -71,7 +71,7 @@ func _send_graph_structure(path: String, graph: BehaviorGraph, graph_name : Stri
 	EngineDebugger.send_message(BG.Protocol.GRAPH,
 		[path, nodes_data, connections_data, _blackboard_snapshot(graph), graph_name, frames_data])
 
-## Sends only the nodes whose [member BehaviorNode.last_tick_time] changed since the previous broadcast for this agent, as [code][node_name:String, status:int][/code] pairs. Sends nothing at all if no node ticked since last time.
+## Sends only the nodes whose [member BehaviorNode.last_tick_time] changed since the previous broadcast for this agent, as [code][node_name:String, status:int, condition:int, (optional) step_statuses:Array][/code] entries.
 func _send_status_delta(path: String, graph: BehaviorGraph, last: Dictionary) -> void:
 	var deltas : Array = []
 	for node in graph.nodes.values():
@@ -79,7 +79,10 @@ func _send_status_delta(path: String, graph: BehaviorGraph, last: Dictionary) ->
 			continue
 		var key : StringName = node.resource_name
 		if last.get(key, -1) != node.last_tick_time:
-			deltas.append([String(key), node.last_status, node.last_ticked_condition])
+			if node is BehaviorSequenceBlock:
+				deltas.append([String(key), node.last_status, -1, (node as BehaviorSequenceBlock).get_steps_debug_status()])
+			else:
+				deltas.append([String(key), node.last_status, node.last_ticked_condition])
 			last[key] = node.last_tick_time
 
 	if deltas.size() > 0:

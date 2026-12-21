@@ -49,23 +49,12 @@ func _ready() -> void:
 	graph_edit.graph_modified.connect(_mark_dirty)
 	graph_edit.graph_modified.connect(info_panel.refresh_graph_state)
 	info_panel.graph_edit = graph_edit
-	if Engine.is_editor_hint():
-		EditorInterface.get_inspector().property_edited.connect(_on_inspector_property_edited)
 	graph_container.visible = false
 	intro_container.visible = true
 
 func _exit_tree() -> void:
-	if loaded_graph != null and loaded_graph.changed.is_connected(_mark_dirty):
-		loaded_graph.changed.disconnect(_mark_dirty)
-	if Engine.is_editor_hint():
-		var inspector := EditorInterface.get_inspector()
-		if inspector.property_edited.is_connected(_on_inspector_property_edited):
-			inspector.property_edited.disconnect(_on_inspector_property_edited)
-
-func _on_inspector_property_edited(_property: String) -> void:
-	var edited := EditorInterface.get_inspector().get_edited_object()
-	if loaded_graph != null and (edited == loaded_graph or (edited is BlackboardVariable and loaded_graph.blackboard.has(edited))):
-		is_dirty = true
+	if loaded_graph != null:
+		BG.set_signal(loaded_graph.changed, _mark_dirty, false)
 
 func _mark_dirty() -> void:
 	is_dirty = loaded_graph != null
@@ -77,14 +66,15 @@ func edit_graph() -> void:
 
 ## Loads an isolated working copy of [param source] into the dock without mutating the on-disk resource. Passing [code]null[/code] unloads the current graph and returns to the intro view.
 func load_graph(source: BehaviorGraph) -> void:
-	if loaded_graph != null and loaded_graph.changed.is_connected(_mark_dirty):
-		loaded_graph.changed.disconnect(_mark_dirty)
+	if loaded_graph != null:
+		BG.set_signal(loaded_graph.changed, _mark_dirty, false)
 
 	loaded_source_path = source.resource_path if source != null else ""
 	loaded_graph = source.duplicate_deep(Resource.DEEP_DUPLICATE_INTERNAL) as BehaviorGraph if source != null else null
 	if loaded_graph != null:
 		loaded_graph.resource_name = source.resource_name
-		loaded_graph.changed.connect(_mark_dirty)
+		loaded_graph.blackboard = loaded_graph.blackboard # wires BlackboardVariable.changed -> loaded_graph.changed
+		BG.set_signal(loaded_graph.changed, _mark_dirty, true)
 	graph_edit.set_graph(loaded_graph)
 	is_dirty = false
 	refresh_label()
