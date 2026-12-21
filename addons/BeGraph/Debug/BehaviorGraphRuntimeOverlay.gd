@@ -31,6 +31,8 @@ extends CanvasLayer
 
 ## The currently inspected agent, or null if none is selected/available.
 var _current_agent : BehaviorAgent = null
+## The live [BehaviorGraph] whose [signal BehaviorGraph.blackboard_value_changed] we are currently observing.
+var _observed_graph : BehaviorGraph = null
 ## Variable name (String) -> the row ([TreeItem]) showing it in [member blackboard_tree], updated in place so scroll and selection are preserved.
 var _blackboard_rows : Dictionary = {}
 
@@ -49,12 +51,20 @@ func _ready() -> void:
 	agent_timer.timeout.connect(_refresh_agent_list)
 	add_child(agent_timer)
 
-	var bb_timer := Timer.new()
-	bb_timer.process_mode = Node.PROCESS_MODE_ALWAYS
-	bb_timer.wait_time = blackboard_refresh_interval
-	bb_timer.autostart = true
-	bb_timer.timeout.connect(_refresh_blackboard)
-	add_child(bb_timer)
+	var running_timer := Timer.new()
+	running_timer.process_mode = Node.PROCESS_MODE_ALWAYS
+	running_timer.wait_time = blackboard_refresh_interval
+	running_timer.autostart = true
+	running_timer.timeout.connect(_refresh_running_only)
+	add_child(running_timer)
+
+func _exit_tree() -> void:
+	_unbind_observed_graph()
+
+func _unbind_observed_graph() -> void:
+	if _observed_graph != null and is_instance_valid(_observed_graph) and _observed_graph.blackboard_value_changed.is_connected(_on_bb_value_changed):
+		_observed_graph.blackboard_value_changed.disconnect(_on_bb_value_changed)
+	_observed_graph = null
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(toggle_action):
@@ -121,6 +131,7 @@ func _on_agent_selected(index: int) -> void:
 	_select_agent(agent_option.get_item_metadata(index))
 
 func _select_agent(agent: BehaviorAgent) -> void:
+	_unbind_observed_graph()
 	_current_agent = agent
 	_blackboard_rows.clear()
 	blackboard_tree.clear()
@@ -135,33 +146,22 @@ func _select_agent(agent: BehaviorAgent) -> void:
 	if graph_name.is_empty():
 		graph_name = String(info.get("name", ""))
 	graph_label.text = "Graph: %s" % graph_name if graph_name != "" else "Graph: (unnamed)"
-	debug_view.set_graph(agent.get_debug_graph())
-	_refresh_blackboard()
-
-## Updates the selected agent's blackboard rows in place and refreshes [member running_label].
-func _refresh_blackboard() -> void:
-	if not root_panel.visible or _current_agent == null or not is_instance_valid(_current_agent):
-		return
-	var graph : BehaviorGraph = _current_agent.get_debug_graph()
-	if graph == null:
-		return
-
+	var graph : BehaviorGraph = agent.get_debug_graph()
+	debug_view.set_graph(graph)
+	_observed_graph = graph
+	graph.blackboard_value_changed.connect(_on_bb_value_changed)
+	for variable : BlackboardVariable in graph.blackboard:
+		if variable != null:
+			BG.upsert_blackboard_row(blackboard_tree, _blackboard_rows, String(variable.name), typeof(variable.value), variable.value)
 	_refresh_running_label(graph)
 
-	var seen_keys : Dictionary = {}
-	for variable : BlackboardVariable in graph.blackboard:
-		if variable == null:
-			continue
-		var var_name := String(variable.name)
-		seen_keys[var_name] = true
-		BG.upsert_blackboard_row(blackboard_tree, _blackboard_rows, var_name, typeof(variable.value), variable.value)
+func _on_bb_value_changed(key: StringName, value: Variant) -> void:
+	BG.upsert_blackboard_row(blackboard_tree, _blackboard_rows, String(key), typeof(value), value)
 
-	for existing_key in _blackboard_rows.keys().duplicate():
-		if not seen_keys.has(existing_key):
-			var stale : TreeItem = _blackboard_rows[existing_key]
-			_blackboard_rows.erase(existing_key)
-			if stale != null:
-				stale.free()
+func _refresh_running_only() -> void:
+	if not root_panel.visible or _observed_graph == null:
+		return
+	_refresh_running_label(_observed_graph)
 
 func _refresh_running_label(graph: BehaviorGraph) -> void:
 	var running : Array[String] = []

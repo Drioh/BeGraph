@@ -328,12 +328,10 @@ func _commit_property_change(property: StringName) -> void:
 
 ## Callback for [signal BehaviorNode.blackboard_key_set]: if the changed property matches [member key], updates [member linked] to reflect whether a blackboard key is now bound ([param bb_key] non-empty) or not.
 func sync_blackboard_keys(k : StringName = &"",bb_key : StringName = &""):
-	if key != k: 
+	if key != k:
 		return
 	if bb_key == &"":
 		linked = false
-		return
-	if linked:
 		return
 
 	linked = true
@@ -362,17 +360,9 @@ func _populate_popup() -> void:
 
 ## Callback fired when an item is selected from [member popup]. Switches the display to the blackboard reference label, binds [member node]'s property to the selected key via [method BehaviorNode.set_node_property_blackboard_key], and stores the matching [BlackboardVariable] in [member linked_property].
 func _on_popup_index_pressed(index : int) -> void:
-	var property_name :String = popup.get_item_text(index)
-	var new_key := StringName(property_name)
+	var new_key := StringName(popup.get_item_text(index))
 	var before_key : StringName = node.get_blackboard_key(key)
-
-	linked = true
-	var graph : BehaviorGraph = node.get_graph()
-	if graph != null:
-		linked_property = graph.get_blackboard_property(new_key)
-	bb_reference.text = property_name
 	node.set_node_property_blackboard_key(key, new_key)
-
 	_commit_blackboard_binding(before_key, new_key)
 
 ## Replaces the direct node.set_node_property_blackboard_key.bind(key) connection used previously,
@@ -404,11 +394,7 @@ func _drop_data(_at_position, data):
 		return
 	var k : StringName = res.name
 	var before_key : StringName = node.get_blackboard_key(key)
-
-	bb_reference.text = String(k)
-	linked_property = res
 	node.set_node_property_blackboard_key(key, k)
-
 	_commit_blackboard_binding(before_key, k)
 
 ## Shared undo/redo primitive for every way of linking or unlinking a property (popup, drag&drop,
@@ -435,7 +421,6 @@ func _commit_blackboard_binding(before_key: StringName, after_key: StringName) -
 
 ## Callback for [signal BlackboardVariable.name_changed] on [member linked_property]: updates [member bb_reference] and re-binds [member node]'s property to the new name.
 func update_bb_name(n:StringName)->void:
-	bb_reference.text=n
 	node.set_node_property_blackboard_key(key,n)
 
 ## Callback for [signal BlackboardVariable.value_changed] on [member linked_property]: if the new value's type is no longer compatible with [member type], unbinds the property and switches back to the plain value editor.

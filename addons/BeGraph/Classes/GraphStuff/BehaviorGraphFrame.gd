@@ -31,7 +31,7 @@ func set_frame(f: BehaviorFrame, edit: BehaviorGraphEdit) -> void:
 	_sequence_check.tooltip_text = "Execute nodes inside this frame in sequence order"
 	_sequence_check.flat = true
 	_sequence_check.button_pressed = f.is_sequence
-	_sequence_check.toggled.connect(_on_sequence_toggled)
+	_sequence_check.toggled.connect(func(t: bool): graph_edit.set_frame_flag(StringName(name), &"is_sequence", t))
 	tb.add_child(_sequence_check)
 
 	_memory_check.text = "Memory"
@@ -39,7 +39,7 @@ func set_frame(f: BehaviorFrame, edit: BehaviorGraphEdit) -> void:
 	_memory_check.flat = true
 	_memory_check.button_pressed = f.memory
 	_memory_check.visible = f.is_sequence
-	_memory_check.toggled.connect(_on_memory_toggled)
+	_memory_check.toggled.connect(func(t: bool): graph_edit.set_frame_flag(StringName(name), &"memory", t))
 	tb.add_child(_memory_check)
 
 	tb.add_child(VSeparator.new())
@@ -73,40 +73,15 @@ func set_frame(f: BehaviorFrame, edit: BehaviorGraphEdit) -> void:
 	delete_button.pressed.connect(graph_edit._on_delete_nodes_request.bind(del_array))
 	tb.add_child(delete_button)
 
-func _on_sequence_toggled(toggled: bool) -> void:
-	if frame == null or frame.is_sequence == toggled:
-		return
-	var prev : bool = frame.is_sequence
-	set_sequence_enabled(toggled)
-	_commit_bool_undo("Toggle Frame Sequence", &"set_sequence_enabled", toggled, prev)
-
-func _on_memory_toggled(toggled: bool) -> void:
-	if frame == null or frame.memory == toggled:
-		return
-	var prev : bool = frame.memory
-	set_memory_enabled(toggled)
-	_commit_bool_undo("Toggle Frame Memory", &"set_memory_enabled", toggled, prev)
-
-func _commit_bool_undo(action_name: String, method_name: StringName, new_val: bool, prev_val: bool) -> void:
-	if graph_edit == null or graph_edit.undo_redo == null:
-		return
-	graph_edit.undo_redo.create_action(action_name, UndoRedo.MERGE_DISABLE, self)
-	graph_edit.undo_redo.add_do_method(self, method_name, new_val)
-	graph_edit.undo_redo.add_undo_method(self, method_name, prev_val)
-	graph_edit.undo_redo.commit_action(false)
-
-func set_sequence_enabled(enabled: bool) -> void:
+func apply_flag(flag: StringName, enabled: bool) -> void:
 	if frame == null:
 		return
-	frame.is_sequence = enabled
-	_sequence_check.set_pressed_no_signal(enabled)
-	_memory_check.visible = enabled
-
-func set_memory_enabled(enabled: bool) -> void:
-	if frame == null:
-		return
-	frame.memory = enabled
-	_memory_check.set_pressed_no_signal(enabled)
+	frame.set(flag, enabled)
+	if flag == &"is_sequence":
+		_sequence_check.set_pressed_no_signal(enabled)
+		_memory_check.visible = enabled
+	elif flag == &"memory":
+		_memory_check.set_pressed_no_signal(enabled)
 
 ## Makes the frame re-wrap its nodes whenever [param element] changes size (inline editors finish laying out a few frames after a node is created).
 func track(element: GraphElement) -> void:

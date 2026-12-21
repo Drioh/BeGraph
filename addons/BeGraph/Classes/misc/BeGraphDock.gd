@@ -46,8 +46,8 @@ func _ready() -> void:
 	info_button.pressed.connect(func(): info_panel.visible = info_button.button_pressed)
 	graph_edit.selected_node_changed.connect(_on_selected_node_changed)
 	graph_edit.inspect_node_requested.connect(func(_n): info_button.button_pressed = true; info_panel.visible = true)
-	graph_edit.frame_attachments_changed.connect(info_panel.refresh_frame_state)
 	graph_edit.graph_modified.connect(_mark_dirty)
+	graph_edit.graph_modified.connect(info_panel.refresh_graph_state)
 	info_panel.graph_edit = graph_edit
 	if Engine.is_editor_hint():
 		EditorInterface.get_inspector().property_edited.connect(_on_inspector_property_edited)

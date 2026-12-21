@@ -43,10 +43,16 @@ var _pending_connection_from: Dictionary = {}
 
 ## Local graph coordinates where the last right-click popup was opened.
 var _last_popup_local_pos: Vector2 = Vector2.ZERO
-## Cached directory listings for node creation popup: path -> {"dirs": PackedStringArray, "files": PackedStringArray}.
-var _node_catalog_cache: Dictionary = {}
 ## Cached script metadata for node creation popup: path -> Dictionary.
-var _script_metadata_cache: Dictionary = {}
+var _script_metadata_cache: Dictionary[String, Dictionary] = {}
+## True when the persistent node-creation PopupMenu needs to be rebuilt.
+var _node_popup_dirty: bool = true
+## Compact signature of .gd paths under NODE_PATH + custom_nodes_paths, used to ignore unrelated filesystem_changed events (e.g. Ctrl+S on .tres).
+var _node_catalog_signature: String = ""
+## [PopupMenu, item_index] pairs for items with has_input == false, toggled on connection_to_empty without rebuilding the popup.
+var _no_input_popup_items: Array = []
+## Index of the "Paste" item on the root _node_popup.
+var _paste_item_idx: int = -1
 ## Cached connection line style from [constant BehaviorGraphLayout.GRAPH_CONNECTIONS_STYLE_SETTING].
 var _connections_style: int = BehaviorGraphLayout.ConnectionsStyle.SMOOTH
 ## Cached graph layout orientation from [constant BehaviorGraphLayout.GRAPH_ORIENTATION_SETTING].
@@ -64,8 +70,6 @@ var _label_overlay: Control = null
 ## Emitted whenever the selection changes to a single [BehaviorGraphNodeBase]; carries its
 ## underlying [BehaviorNode], or [code]null[/code] when nothing is selected.
 signal selected_node_changed(node: BehaviorNode)
-## Emitted whenever frame attachments change (attach, detach, delete, undo/redo).
-signal frame_attachments_changed
 ## Emitted whenever an undoable edit modifies the current graph.
 signal graph_modified
 ## Emitted when the user presses Ctrl+S inside the graph editor.
@@ -113,12 +117,19 @@ func _ready() -> void:
 		
 	undo_redo = EditorInterface.get_editor_undo_redo()
 	var fs := EditorInterface.get_resource_filesystem()
-	if fs and not fs.filesystem_changed.is_connected(_invalidate_node_catalog_cache):
-		fs.filesystem_changed.connect(_invalidate_node_catalog_cache)
+	if fs != null:
+		if not fs.filesystem_changed.is_connected(_on_filesystem_changed):
+			fs.filesystem_changed.connect(_on_filesystem_changed)
+		if not fs.is_scanning():
+			_ensure_node_popup.call_deferred()
 
 func _exit_tree() -> void:
 	if ProjectSettings.settings_changed.is_connected(_apply_graph_settings):
 		ProjectSettings.settings_changed.disconnect(_apply_graph_settings)
+	if Engine.is_editor_hint():
+		var fs := EditorInterface.get_resource_filesystem()
+		if fs != null and fs.filesystem_changed.is_connected(_on_filesystem_changed):
+			fs.filesystem_changed.disconnect(_on_filesystem_changed)
 
 func get_orientation() -> int:
 	return _orientation
@@ -145,11 +156,20 @@ func _apply_graph_settings() -> void:
 	for entry in QUICK_CREATE_HOTKEYS:
 		var k : Key = BG.resolve_keycode_setting(entry[0], entry[1], entry[2])
 		_quick_create_hotkeys[k] = entry[3]
+	if Engine.is_editor_hint():
+		_on_filesystem_changed()
 	BehaviorGraphLayout.redraw_graph(self)
 
-func _invalidate_node_catalog_cache() -> void:
-	_node_catalog_cache.clear()
-	_script_metadata_cache.clear()
+func _on_filesystem_changed() -> void:
+	var sig : String = _compute_node_catalog_signature()
+	if sig != _node_catalog_signature:
+		_node_catalog_signature = sig
+		_node_popup_dirty = true
+
+## Invalidates cached metadata for a single node script when it is saved in the editor.
+func invalidate_node_script(script_path: String) -> void:
+	if _script_metadata_cache.erase(script_path):
+		_node_popup_dirty = true
 
 func _input(event: InputEvent) -> void:
 	if current_graph == null:
@@ -202,20 +222,13 @@ func _invoke_on_node(target: BehaviorNode, method: StringName, args: Array) -> v
 
 func _register_undo_step(is_do: bool, step: Array) -> void:
 	var m : StringName = step[0]
-	if is_do:
-		match step.size():
-			1: undo_redo.add_do_method(self, m)
-			2: undo_redo.add_do_method(self, m, step[1])
-			3: undo_redo.add_do_method(self, m, step[1], step[2])
-			4: undo_redo.add_do_method(self, m, step[1], step[2], step[3])
-			5: undo_redo.add_do_method(self, m, step[1], step[2], step[3], step[4])
-	else:
-		match step.size():
-			1: undo_redo.add_undo_method(self, m)
-			2: undo_redo.add_undo_method(self, m, step[1])
-			3: undo_redo.add_undo_method(self, m, step[1], step[2])
-			4: undo_redo.add_undo_method(self, m, step[1], step[2], step[3])
-			5: undo_redo.add_undo_method(self, m, step[1], step[2], step[3], step[4])
+	var reg : Callable = undo_redo.add_do_method if is_do else undo_redo.add_undo_method
+	match step.size():
+		1: reg.call(self, m)
+		2: reg.call(self, m, step[1])
+		3: reg.call(self, m, step[1], step[2])
+		4: reg.call(self, m, step[1], step[2], step[3])
+		5: reg.call(self, m, step[1], step[2], step[3], step[4])
 
 ## Group-toggles [param flag] ([code]&"mute"[/code] or [code]&"breakpoint"[/code]) on every eligible selected node:
 ## if at least one selected node does not have it enabled, enables it on all of them; otherwise disables it on all.
@@ -450,9 +463,7 @@ func _on_delete_nodes_request(nodes: Array[StringName], action_verb: String = "D
 	# connection between two co-deleted nodes is severed/restored exactly one time.
 	var touched_connections : Array[Dictionary] = []
 	for c in get_connection_list():
-		if !deleted_set.has(c["from_node"]) and !deleted_set.has(c["to_node"]): continue
-		if c in touched_connections: continue
-		
+		if not deleted_set.has(c["from_node"]) and not deleted_set.has(c["to_node"]): continue
 		touched_connections.append(c)
 
 	var deleted_frames : Array[BehaviorFrame] = []
@@ -695,6 +706,35 @@ func show_node_context_menu(clicked_node: BehaviorGraphNodeBase) -> void:
 	menu.popup()
 
 func _show_node_creation_popup() -> void:
+	_ensure_node_popup()
+	if _node_popup == null:
+		return
+	var require_input : bool = not _pending_connection_from.is_empty()
+	if _paste_item_idx >= 0:
+		var has_clipboard : bool = not _clipboard.get("nodes", []).is_empty()
+		_node_popup.set_item_disabled(_paste_item_idx, require_input or not has_clipboard)
+	for entry in _no_input_popup_items:
+		var sub : PopupMenu = entry[0] as PopupMenu
+		if is_instance_valid(sub):
+			sub.set_item_disabled(int(entry[1]), require_input)
+
+	_node_popup.position = DisplayServer.mouse_get_position()
+	_node_popup.popup()
+	_focus_popup_search_bar.call_deferred(_node_popup)
+
+func _ensure_node_popup() -> void:
+	if _node_popup != null and is_instance_valid(_node_popup) and not _node_popup_dirty:
+		return
+	if _node_popup != null and is_instance_valid(_node_popup):
+		remove_child(_node_popup)
+		_node_popup.queue_free()
+		_node_popup = null
+
+	_no_input_popup_items.clear()
+	_paste_item_idx = -1
+	_node_catalog_signature = _compute_node_catalog_signature()
+	_node_popup_dirty = false
+
 	_node_popup = _build_node_popup(NODE_PATH, true)
 	if _node_popup == null:
 		_node_popup = PopupMenu.new()
@@ -703,14 +743,8 @@ func _show_node_creation_popup() -> void:
 		_node_popup.id_pressed.connect(_on_node_popup_id_pressed.bind(_node_popup))
 
 	_append_custom_node_paths(_node_popup)
-
+	_node_popup.popup_hide.connect(_on_node_popup_closed, CONNECT_DEFERRED)
 	add_child(_node_popup)
-
-	_node_popup.popup_hide.connect(_on_node_popup_closed.bind(_node_popup), CONNECT_ONE_SHOT | CONNECT_DEFERRED)
-
-	_node_popup.position = DisplayServer.mouse_get_position()
-	_node_popup.popup()
-	_focus_popup_search_bar.call_deferred(_node_popup)
 
 func _focus_popup_search_bar(popup: PopupMenu) -> void:
 	if not is_instance_valid(popup):
@@ -718,14 +752,13 @@ func _focus_popup_search_bar(popup: PopupMenu) -> void:
 	for child in popup.find_children("*", "LineEdit", true, false):
 		var le := child as LineEdit
 		if le != null and le.is_visible_in_tree():
+			if not le.text.is_empty():
+				le.clear()
 			le.grab_focus()
 			break
 
-func _on_node_popup_closed(popup: PopupMenu) -> void:
+func _on_node_popup_closed() -> void:
 	_pending_connection_from = {}
-	if !is_instance_valid(popup): return
-	
-	popup.queue_free()
 
 ## Appends custom node paths defined in ProjectSettings ([constant CUSTOM_NODES_PATHS_SETTING])
 ## as top-level macro-items named after each pointed folder.
@@ -759,36 +792,72 @@ func _add_folder_submenu(parent: PopupMenu, label: String, sub: PopupMenu) -> vo
 		if theme and theme.has_icon("Folder", "EditorIcons"):
 			parent.set_item_icon(parent.item_count - 1, theme.get_icon("Folder", "EditorIcons"))
 
-## Recursively mirrors [param path]'s folder structure into a [PopupMenu]: subfolders become submenus (dropped if empty), [code].gd[/code] files become items labeled via [method _script_metadata]. Uses [member _node_catalog_cache] and [member _script_metadata_cache] to avoid repeated disk I/O. Returns [code]null[/code] if [param path] doesn't exist.
-func _build_node_popup(path: String, is_root: bool = false) -> PopupMenu:
-	var dirs : PackedStringArray
-	var files : PackedStringArray
-	if _node_catalog_cache.has(path):
-		var cached_dir : Dictionary = _node_catalog_cache[path]
-		dirs = cached_dir["dirs"]
-		files = cached_dir["files"]
-	else:
-		if not DirAccess.dir_exists_absolute(path):
-			push_error("Path not valid: %s" % path)
-			return null
+## Computes a fast, in-RAM signature of all .gd files under NODE_PATH and custom_nodes_paths using EditorFileSystemDirectory (falls back to DirAccess outside the editor).
+func _compute_node_catalog_signature() -> String:
+	var roots : PackedStringArray = PackedStringArray([NODE_PATH])
+	roots.append_array(PackedStringArray(ProjectSettings.get_setting(CUSTOM_NODES_PATHS_SETTING, PackedStringArray())))
+	var parts : Array[String] = []
+	for root in roots:
+		var trimmed : String = root.strip_edges()
+		if trimmed.is_empty():
+			continue
+		parts.append(trimmed)
+		_collect_gd_paths(trimmed, parts)
+	return "\n".join(parts)
+
+func _collect_gd_paths(path: String, out: Array[String]) -> void:
+	var listing : Dictionary = _list_directory(path)
+	var dirs : PackedStringArray = listing["dirs"]
+	var files : PackedStringArray = listing["files"]
+	for f in files:
+		if f.ends_with(".gd"):
+			out.append(path.path_join(f))
+	for d in dirs:
+		_collect_gd_paths(path.path_join(d), out)
+
+## Reads sorted child folders and .gd filenames from EditorFileSystemDirectory in RAM when available, falling back to DirAccess.
+func _list_directory(path: String) -> Dictionary:
+	var dirs : PackedStringArray = PackedStringArray()
+	var files : PackedStringArray = PackedStringArray()
+	var fs_dir : EditorFileSystemDirectory = null
+	if Engine.is_editor_hint():
+		var efs := EditorInterface.get_resource_filesystem()
+		if efs != null:
+			fs_dir = efs.get_filesystem_path(path.trim_suffix("/"))
+	if fs_dir != null:
+		for i in fs_dir.get_subdir_count():
+			dirs.append(fs_dir.get_subdir(i).get_name())
+		for i in fs_dir.get_file_count():
+			var fname : String = fs_dir.get_file(i)
+			if fname.ends_with(".gd"):
+				files.append(fname)
+	elif DirAccess.dir_exists_absolute(path):
 		dirs = DirAccess.get_directories_at(path)
-		dirs.sort()
 		files = DirAccess.get_files_at(path)
-		files.sort()
-		_node_catalog_cache[path] = {"dirs": dirs, "files": files}
+	else:
+		return {"valid": false, "dirs": dirs, "files": files}
+	dirs.sort()
+	files.sort()
+	return {"valid": true, "dirs": dirs, "files": files}
+
+## Recursively mirrors [param path]'s folder structure into a [PopupMenu]: subfolders become submenus (dropped if empty), [code].gd[/code] files become items labeled via [method _script_metadata]. Returns [code]null[/code] if [param path] doesn't exist.
+func _build_node_popup(path: String, is_root: bool = false) -> PopupMenu:
+	var listing : Dictionary = _list_directory(path)
+	if not bool(listing["valid"]):
+		push_error("Path not valid: %s" % path)
+		return null
+	var dirs : PackedStringArray = listing["dirs"]
+	var files : PackedStringArray = listing["files"]
 	
 	var popup := PopupMenu.new()
 	popup.allow_search = true
 	popup.search_bar_enabled = true
-	var require_input : bool = not _pending_connection_from.is_empty()
 
-	if is_root and _pending_connection_from.is_empty():
+	if is_root:
 		var paste_id : int = popup.item_count
 		popup.add_item("Paste", paste_id)
-		var paste_idx : int = popup.get_item_index(paste_id)
-		popup.set_item_metadata(paste_idx, "__paste__")
-		var has_clipboard : bool = not _clipboard.get("nodes", []).is_empty()
-		popup.set_item_disabled(paste_idx, not has_clipboard)
+		_paste_item_idx = popup.get_item_index(paste_id)
+		popup.set_item_metadata(_paste_item_idx, "__paste__")
 		popup.add_separator()
 	
 	for dir_name in dirs:
@@ -801,17 +870,17 @@ func _build_node_popup(path: String, is_root: bool = false) -> PopupMenu:
 		var script_metadata : Dictionary = _script_metadata(full_path)
 		if script_metadata.is_empty():
 			continue
-		if require_input and not bool(script_metadata.get("has_input", true)):
-			continue
 
 		var id := popup.item_count
 		popup.add_item(script_metadata["label"], id)
 		var item_idx := popup.get_item_index(id)
 		
-		if not script_metadata["icon"] == null: 
+		if script_metadata["icon"] != null:
 			popup.set_item_icon(item_idx, script_metadata["icon"])
 		popup.set_item_tooltip(item_idx, script_metadata["info"])
 		popup.set_item_metadata(item_idx, full_path)
+		if not bool(script_metadata.get("has_input", true)):
+			_no_input_popup_items.append([popup, item_idx])
 
 	popup.id_pressed.connect(_on_node_popup_id_pressed.bind(popup))
 	return popup
@@ -829,6 +898,17 @@ func _on_node_popup_id_pressed(id: int, popup: PopupMenu) -> void:
 	
 	_complete_pending_connection(add_node(script_path))
 
+## Checks if a [BehaviorNode] script disables its input port without instantiating scripts that don't override [method BehaviorNode.set_input] to return [code]false[/code].
+func _script_has_input(scr: GDScript) -> bool:
+	var cur : Script = scr
+	while cur != null and cur != BehaviorNode:
+		var src : String = cur.source_code
+		if src.contains("set_input") and src.contains("false"):
+			var temp_instance : Variant = scr.new()
+			return (temp_instance as BehaviorNode).input if temp_instance is BehaviorNode else true
+		cur = cur.get_base_script()
+	return true
+
 ## Reads (and caches) a script's [code]DISPLAY_NAME[/code] and [code]DISPLAY_ICON[/code] constants and whether it has an input port, falling back to its filename and no icon.
 func _script_metadata(path: String) -> Dictionary:
 	if _script_metadata_cache.has(path):
@@ -842,15 +922,11 @@ func _script_metadata(path: String) -> Dictionary:
 		return {}
 	
 	var consts : Dictionary = scr.get_script_constant_map()
-	var has_input : bool = true
-	var temp_instance = scr.new()
-	if temp_instance is BehaviorNode:
-		has_input = (temp_instance as BehaviorNode).input
 	var meta : Dictionary = {
 		"label": consts.get("DISPLAY_NAME", path.get_file().get_basename()),
 		"icon": load(consts["DISPLAY_ICON"]) if consts.has("DISPLAY_ICON") else null,
-		"info": consts.get("DISPLAY_INFO","No info has been provided for this node"),
-		"has_input": has_input,
+		"info": consts.get("DISPLAY_INFO", "No info has been provided for this node"),
+		"has_input": _script_has_input(scr),
 	}
 	_script_metadata_cache[path] = meta
 	return meta
@@ -1128,7 +1204,6 @@ func load_frame(frame_node: BehaviorFrame) -> BehaviorGraphFrame:
 		frame.track(element)
 	if frame_node.autoshrink and not frame_node.attached_nodes.is_empty():
 		frame.autoshrink_enabled = true
-	frame_attachments_changed.emit()
 	return frame
 
 ## GraphEdit only emits this signal: attaching is up to us.
@@ -1184,7 +1259,26 @@ func _sync_frame_attachments() -> void:
 		for element_name in get_attached_nodes_of_frame(frame.name):
 			attached.append(element_name)
 		frame.frame.attached_nodes = attached
-	frame_attachments_changed.emit()
+
+func set_frame_flag(frame_name: StringName, flag: StringName, enabled: bool) -> void:
+	var frame := get_node_or_null(NodePath(frame_name)) as BehaviorGraphFrame
+	if frame == null or frame.frame == null:
+		return
+	var prev : bool = bool(frame.frame.get(flag))
+	if prev == enabled:
+		return
+	_apply_frame_flag(frame_name, flag, enabled)
+	_commit_undo(
+		"Toggle Frame %s" % ("Sequence" if flag == &"is_sequence" else "Memory"),
+		[[&"_apply_frame_flag", frame_name, flag, enabled]],
+		[[&"_apply_frame_flag", frame_name, flag, prev]]
+	)
+
+func _apply_frame_flag(frame_name: StringName, flag: StringName, enabled: bool) -> void:
+	var frame := get_node_or_null(NodePath(frame_name)) as BehaviorGraphFrame
+	if frame == null or frame.frame == null:
+		return
+	frame.apply_flag(flag, enabled)
 
 func _unbind_blackboard_properties(node: BehaviorNode, keep_if_in: Array[StringName] = []) -> void:
 	for prop in node._blackboard_bindings.keys().duplicate():

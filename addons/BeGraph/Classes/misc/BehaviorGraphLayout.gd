@@ -208,13 +208,16 @@ static func sample_polyline_at(pts: PackedVector2Array, t: float) -> Vector2:
 		acc += seg
 	return pts[n - 1]
 
+static func get_placeholder_regex() -> RegEx:
+	if _placeholder_regex == null:
+		_placeholder_regex = RegEx.new()
+		_placeholder_regex.compile("\\{(\\w+)\\}")
+	return _placeholder_regex
+
 static func format_condition_text(bn: BehaviorNode, raw: String) -> String:
 	var out : String = raw
 	if bn != null and "{" in raw:
-		if _placeholder_regex == null:
-			_placeholder_regex = RegEx.new()
-			_placeholder_regex.compile("\\{(\\w+)\\}")
-		var matches : Array[RegExMatch] = _placeholder_regex.search_all(raw)
+		var matches : Array[RegExMatch] = get_placeholder_regex().search_all(raw)
 		for i in range(matches.size() - 1, -1, -1):
 			var m : RegExMatch = matches[i]
 			var key := StringName(m.get_string(1))

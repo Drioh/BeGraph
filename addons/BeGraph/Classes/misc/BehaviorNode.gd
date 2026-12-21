@@ -169,25 +169,10 @@ func _reset_decorator_state() -> void:
 	_dec_repeat_restart_pending = false
 	_dec_delayed_status = -1
 
-## Switches [member decorator] to [param type], resetting its fields to [constant DECORATOR_DEFAULTS] for that type. Called by the node's Tree UI when a different decorator family gets checked.
-func set_decorator_type(type: String) -> void:
-	var fresh : Dictionary = {"type": type}
-	fresh.merge(DECORATOR_DEFAULTS.get(type, {}), true)
-	decorator = fresh
-	_reset_decorator_state()
-	decorator_changed.emit()
-	emit_changed()
-
-## Restores a full [member decorator] snapshot (used by editor Undo/Redo).
+## Restores a full [member decorator] snapshot (used by [BehaviorNodeInfoPanel] and editor Undo/Redo).
 func apply_decorator_snapshot(snapshot: Dictionary) -> void:
 	decorator = snapshot.duplicate(true)
 	_reset_decorator_state()
-	decorator_changed.emit()
-	emit_changed()
-
-## Sets a single [member decorator] field (e.g. [code]"seconds"[/code]) without touching the others or the runtime state. Called by the Tree UI's inline cell editors.
-func set_decorator_field(field: StringName, value: Variant) -> void:
-	decorator[field] = value
 	decorator_changed.emit()
 	emit_changed()
 
@@ -712,7 +697,7 @@ func serialize_properties() -> Array:
 		result.append({
 			"name": String(prop_name),
 			"type": p["type"],
-			"value": v,
+			"value": BG.Protocol.safe_value(v),
 			"blackboard_key": String(key),
 		})
 	return result

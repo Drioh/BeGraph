@@ -39,6 +39,7 @@ var _allows_multiple_outputs: bool = false
 var _has_conditions: bool = false
 var category: String = ""
 var condition_count: int = 0
+var idle_color: Color = Color(0.5, 0.5, 0.5)
 
 func _ready() -> void:
 	sequence_badge_label = Label.new()

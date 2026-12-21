@@ -117,11 +117,7 @@ func show_node(node: BehaviorNode, blackboard: Array[BlackboardVariable]) -> voi
 		instruction_label.text = node.instruction
 		instruction_label.reset_size.call_deferred()
 	
-	if not node._next_ref.is_empty():
-		var nexts: String = ", ".join(node._next_ref)
-		next_label.text = "Next(s): %s"%nexts
-	else:
-		next_label.text = "This node has no successors"
+	_refresh_next_label()
 	
 	var has_display_info : bool = const_map.has("DISPLAY_INFO")
 	info_caption_container.visible = has_display_info
@@ -134,9 +130,21 @@ func show_node(node: BehaviorNode, blackboard: Array[BlackboardVariable]) -> voi
 	_refresh_conditions()
 	_refresh_decorator()
 
-## Refreshes action buttons (Breakpoint, Mute, Free from Frame) for [member _current_node].
-func refresh_frame_state() -> void:
+## Refreshes action buttons (Breakpoint, Mute, Free from Frame), successors, and condition targets after graph edits.
+func refresh_graph_state() -> void:
+	if _current_node == null:
+		return
 	_refresh_action_buttons()
+	_refresh_next_label()
+	_refresh_conditions()
+
+func _refresh_next_label() -> void:
+	if _current_node == null:
+		return
+	if not _current_node._next_ref.is_empty():
+		next_label.text = "Next(s): %s" % ", ".join(_current_node._next_ref)
+	else:
+		next_label.text = "This node has no successors"
 
 func _refresh_action_buttons() -> void:
 	if _current_node == null:

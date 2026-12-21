@@ -8,12 +8,7 @@ const BEHAVIOR_GRAPH_NODE_VARIABLE = preload("uid://bup4fdlymdgmo")
 
 @onready var h_flow_container: HFlowContainer = %HFlowContainer
 
-var placeholder_regex := RegEx.new()
-
 func _on_node_set() -> void:
-	if not placeholder_regex.is_valid():
-		placeholder_regex.compile("\\{(\\w+)\\}")
-		
 	tooltip_text = node.instruction
 	_render_placeholders(node.instruction, h_flow_container)
 	
@@ -78,7 +73,7 @@ func _render_placeholders(text: String, container: Control) -> void:
 		child.queue_free()
 	
 	var last_end := 0
-	for m in placeholder_regex.search_all(text):
+	for m in BehaviorGraphLayout.get_placeholder_regex().search_all(text):
 		var start := m.get_start()
 		var key := m.get_string(1)
 		if start > last_end:

@@ -111,13 +111,6 @@ func get_nodes_by_category(category : String) -> Array[BehaviorNode]:
 		ret.append(node)
 	return ret
 
-## Returns every [BehaviorNode]'s name in [member nodes] whose [member BehaviorNode.node_category] matches [param category]. Logs an error (and returns an empty array) if no node matches.
-func get_nodes_names_by_category(category: String) -> Array[StringName]:
-	var names : Array[StringName] = []
-	for node in get_nodes_by_category(category):
-		names.append(node.resource_name)
-	return names
-
 #endregion
 
 #region Blackboard Methods

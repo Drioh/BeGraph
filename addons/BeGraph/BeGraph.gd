@@ -105,12 +105,11 @@ func _enter_tree():
 	EditorInterface.get_base_control().add_child(_confirm_dialog)
 
 	var fs_dock = get_editor_interface().get_file_system_dock()
-	fs_dock.resource_removed.connect(_on_resource_removed)
-	fs_dock.file_removed.connect(_unload_if_matches)
 	fs_dock.files_moved.connect(_on_files_moved)
 	var efs := EditorInterface.get_resource_filesystem()
 	if efs and not efs.filesystem_changed.is_connected(_on_filesystem_changed):
 		efs.filesystem_changed.connect(_on_filesystem_changed)
+	resource_saved.connect(_on_resource_saved)
 	_sync_settings()
 
 	_debugger_plugin = BehaviorGraphDebuggerPlugin.new()
@@ -136,12 +135,12 @@ func _enter_tree():
 func _exit_tree():
 	remove_dock(dock)
 	var fs_dock = get_editor_interface().get_file_system_dock()
-	fs_dock.resource_removed.disconnect(_on_resource_removed)
-	fs_dock.file_removed.disconnect(_unload_if_matches)
 	fs_dock.files_moved.disconnect(_on_files_moved)
 	var efs := EditorInterface.get_resource_filesystem()
 	if efs and efs.filesystem_changed.is_connected(_on_filesystem_changed):
 		efs.filesystem_changed.disconnect(_on_filesystem_changed)
+	if resource_saved.is_connected(_on_resource_saved):
+		resource_saved.disconnect(_on_resource_saved)
 	_confirm_dialog.queue_free()
 	dock.queue_free()
 
@@ -173,19 +172,14 @@ func _connect_dock_buttons() -> void:
 	begraph_dock.embed_button.pressed.connect(_on_embed_pressed)
 	begraph_dock.graph_edit.save_requested.connect(_on_save_pressed)
 
-func _unload_if_matches(path: String) -> void:
-	if path != "" and path == begraph_dock.loaded_source_path:
-		begraph_dock.load_graph(null)
-
-## Callback for [signal FileSystemDock.resource_removed]: unloads the currently edited graph if its source resource was removed.
-func _on_resource_removed(resource: Resource) -> void:
-	if resource != null:
-		_unload_if_matches(resource.resource_path)
-
 ## Callback for [signal EditorFileSystem.filesystem_changed]: unloads the currently edited graph if its file no longer exists on disk.
 func _on_filesystem_changed() -> void:
 	if begraph_dock.loaded_source_path != "" and not FileAccess.file_exists(begraph_dock.loaded_source_path):
 		begraph_dock.load_graph(null)
+
+func _on_resource_saved(resource: Resource) -> void:
+	if resource is GDScript and resource.resource_path != "" and begraph_dock != null and begraph_dock.graph_edit != null:
+		begraph_dock.graph_edit.invalidate_node_script(resource.resource_path)
 
 func _on_files_moved(old_file: String, new_file: String) -> void:
 	if begraph_dock.loaded_source_path == old_file:
