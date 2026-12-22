@@ -107,6 +107,14 @@ var last_status : int = -1
 var last_tick_time : int = -1
 ## Index of the condition branch chosen on this node's last tick_condition() call, or -1 if never ticked via conditions. Used by the debugger to highlight only the traversed slot.
 var last_ticked_condition : int = -1
+## Runtime cycle guard: true while this node is currently on the active [method do_tick] call stack.
+var _in_tick : bool = false
+## Runtime chain state: true while this linear node already finished SUCCESS and is forwarding ticks to its RUNNING successor.
+var _forwarding_next : bool = false
+## Number of incoming connections into this node, computed by [method BehaviorGraph.rebuild_links] (used by Join nodes).
+var _incoming_count : int = 0
+## Name of the upstream node that invoked this node via [method _tick_target] (used by Join nodes).
+var _last_caller : StringName = &""
 
 #region Decorator
 
@@ -432,11 +440,13 @@ func abort_running(visited: Dictionary = {}) -> void:
 		return
 	visited[resource_name] = true
 
-	if last_status == Status.RUNNING:
-		last_status = Status.FAILURE
-		on_end(Status.FAILURE)
-		_reset_decorator_state()
-		_on_abort_running(visited)
+	if last_status == Status.RUNNING or _forwarding_next:
+		_forwarding_next = false
+		if last_status == Status.RUNNING:
+			last_status = Status.FAILURE
+			on_end(Status.FAILURE)
+			_reset_decorator_state()
+			_on_abort_running(visited)
 
 	var graph := get_graph()
 	if graph == null:
@@ -457,18 +467,45 @@ func abort_running(visited: Dictionary = {}) -> void:
 func _on_abort_running(_visited: Dictionary) -> void:
 	pass
 
-## Public entry point used to run this node: invokes [method tick] (via [method _tick_with_decorator]), handles lifecycle hooks/mute/breakpoint, and records [member last_status]/[member last_tick_time] for the live debugger.[br]
+## Public entry point used to run this node: guards against synchronous cycles ([member _in_tick]), invokes [method tick] (via [method _tick_with_decorator]), handles lifecycle hooks/mute/breakpoint, forwards linear chains ([member _forwarding_next]), and records [member last_status]/[member last_tick_time] for the live debugger.[br]
 ## Pass [param propagate_next] = [code]false[/code] when executing inline as a step inside a [BehaviorSequenceBlock].
 func do_tick(delta: float, propagate_next: bool = true) -> Status:
+	if _in_tick:
+		var g : BehaviorGraph = get_graph()
+		if g != null:
+			g._cycle_hit = true
+		return Status.RUNNING
+	_in_tick = true
+	var result : Status = _do_tick_inner(delta, propagate_next)
+	_in_tick = false
+	return result
+
+func _do_tick_inner(delta: float, propagate_next: bool) -> Status:
 	if breakpoint_enabled:
 		breakpoint
-	
+
 	if mute_enabled:
 		var muted_status : Status = Status.SUCCESS if not propagate_next else (tick_next(delta) if conditions.is_empty() else tick_condition(delta))
 		last_status = muted_status
 		last_tick_time = Time.get_ticks_msec()
 		return muted_status
-	
+
+	var can_auto_propagate : bool = propagate_next and output and not allows_multiple_outputs and conditions.is_empty() and not _manual_successor_propagation() and not _next_ref.is_empty()
+
+	if _forwarding_next:
+		if not can_auto_propagate:
+			_forwarding_next = false
+		else:
+			var g : BehaviorGraph = get_graph()
+			if g != null:
+				g._cycle_hit = false
+			var fwd_status : Status = tick_next(delta)
+			if fwd_status != Status.RUNNING or (g != null and g._cycle_hit):
+				_forwarding_next = false
+			last_status = fwd_status
+			last_tick_time = Time.get_ticks_msec()
+			return fwd_status
+
 	# Node is not in RUNNING state during previous frame
 	if last_status != Status.RUNNING:
 		last_status = -1
@@ -480,19 +517,23 @@ func do_tick(delta: float, propagate_next: bool = true) -> Status:
 			on_end(Status.ERROR)
 			return Status.ERROR
 
-	var status: Status = _tick_with_decorator(delta)
+	var status : Status = _tick_with_decorator(delta)
 
-	# Automatic forward propagation: fires tick_next() once for any standalone node that finished with
-	# SUCCESS and has a single, unconditional successor (disabled when running as an inline sequence step).
-	if propagate_next and status == Status.SUCCESS and output and not allows_multiple_outputs and conditions.is_empty() and not _manual_successor_propagation():
-		tick_next(delta)
-	
+	if status != Status.RUNNING:
+		on_end(status)
+
+	# Automatic forward propagation for standalone linear nodes that finished with SUCCESS.
+	if can_auto_propagate and status == Status.SUCCESS:
+		var g : BehaviorGraph = get_graph()
+		if g != null:
+			g._cycle_hit = false
+		var next_status : Status = tick_next(delta)
+		if next_status == Status.RUNNING and (g == null or not g._cycle_hit):
+			_forwarding_next = true
+		status = next_status
+
 	last_status = status
 	last_tick_time = Time.get_ticks_msec()
-
-	if status != Status.RUNNING: # Node just ended (SUCCESS or FAILURE)
-		on_end(status) 
-
 	return status
 
 ## Routes [method tick] through [member decorator] (when this is an [code]action_node[/code] with a decorator set); returns the decorated [enum Status]. Called by [method do_tick] instead of [method tick] directly.
@@ -566,6 +607,7 @@ func _tick_target(target: StringName, delta: float) -> Status:
 	if target_node == null: 
 		return Status.FAILURE
 	
+	target_node._last_caller = resource_name
 	return target_node.do_tick(delta)
 
 ## Resolves a property value. If [code]resolve node[/code] is set to [code]true[/code] and the given property value is a nodepath, returnes the resolved nodepath via [method _resolve_node]. Returns the blackboard value if bound, otherwise returns the fallback local variable.
@@ -728,4 +770,4 @@ func supports_decorator() -> bool:
 ## Returns [code]true[/code] if this node is a linear, single-input/single-output action node that can be stacked inside a [BehaviorSequenceBlock].
 func is_stackable_linear_node() -> bool:
 	return input and output and not allows_multiple_outputs and conditions.is_empty() \
-		and not is_starting_node and self is not BehaviorSequenceBlock
+		and not is_starting_node and not _manual_successor_propagation() and self is not BehaviorSequenceBlock

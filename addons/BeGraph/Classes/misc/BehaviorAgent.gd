@@ -50,6 +50,8 @@ var _behavior_graph : BehaviorGraph #duplicate
 
 ## Counter tracking how many tick attempts have occurred since the last actual execution.
 var _tick_counter: int = 0
+## Monotonic ID incremented on every executed tick (used by Join nodes for same-frame deduplication across IDLE/PHYSICS/MANUAL modes).
+var current_tick_id: int = 0
 
 ## Stable ID ([member Resource.resource_name]) of the selected entry point, saved in the scene instead of a fragile integer index.
 var _starting_point_id: StringName = &""
@@ -216,7 +218,7 @@ func tick(_delta:float=-1.0) -> void:
 func _execute_tick(delta: float) -> void:
 	if not enabled or starting_node == null or not _should_tick(): 
 		return
-	
+	current_tick_id += 1
 	starting_node.do_tick(delta)
 
 ## Resolves [member starting_node] by [member _starting_point_id] in O(1), falling back to the first entry point if unset or missing.

@@ -44,6 +44,8 @@ var _agent_ref : WeakRef = weakref(null)
 
 ## O(1) runtime cache mapping absolute NodePath -> WeakRef(Node) for _resolve_node().
 var _resolved_nodes_cache : Dictionary[NodePath, WeakRef] = {}
+## Set transiently when [method BehaviorNode.do_tick] breaks a synchronous cycle so callers do not enter forwarding mode.
+var _cycle_hit : bool = false
 
 ## Creates the graph's first [AccessPointNode] if [member nodes] is empty, guaranteeing every new [BehaviorGraph] has at least one valid entry point.
 func _init() -> void:
@@ -180,6 +182,7 @@ func rebuild_links() -> Array[Dictionary]:
 		if node == null:
 			continue
 		node._next_ref.clear()
+		node._incoming_count = 0
 		for cond in node.conditions:
 			cond["next"] = null
 
@@ -202,6 +205,7 @@ func rebuild_links() -> Array[Dictionary]:
 		}
 		valid.append(normalized)
 		from_node.add_next(to_node, normalized["from_port"])
+		to_node._incoming_count += 1
 	connections = valid
 	return valid
 
