@@ -16,6 +16,8 @@ const CREATE_PRINT_STRING_KEY_SETTING := "BeGraph/hotkeys/create_print_string_ke
 const CREATE_PUSH_ERROR_KEY_SETTING := "BeGraph/hotkeys/create_push_error_key"
 const CREATE_PUSH_WARNING_KEY_SETTING := "BeGraph/hotkeys/create_push_warning_key"
 const TOGGLE_FRAME_KEY_SETTING := "BeGraph/hotkeys/toggle_frame_key"
+const TOGGLE_INFO_PANEL_KEY_SETTING := "BeGraph/hotkeys/toggle_info_panel_key"
+const AUTO_LAYOUT_KEY_SETTING := "BeGraph/hotkeys/auto_layout_key"
 
 enum GridStyle { NO_GRID, LINES, DOTS }
 enum ConnectionsStyle { SMOOTH, SHARP }
@@ -104,8 +106,18 @@ static func setup_editable_titlebar(tb: HBoxContainer, title_text: String, place
 	tb.add_child(color_btn)
 	return [title_edit, color_btn]
 
-## Draws lightweight Breakpoint (top-right red dot) and Decorator (top-left amber diamond) indicators on [param canvas].
-static func draw_node_badges(canvas: Control, bn: BehaviorNode, radius: float = 5.5) -> void:
+## Creates a full-rect, mouse-ignoring overlay [Control] attached to [param graph_edit] for drawing condition pills and drag previews.
+static func create_label_overlay(graph_edit: GraphEdit, draw_cb: Callable) -> Control:
+	var overlay := Control.new()
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.clip_contents = true
+	graph_edit.add_child(overlay)
+	overlay.draw.connect(draw_cb)
+	return overlay
+
+## Draws lightweight Breakpoint (top-right red dot), Decorator (top-left amber diamond), and Validation (bottom-right amber warning / red error triangle) indicators on [param canvas].
+static func draw_node_badges(canvas: Control, bn: BehaviorNode, radius: float = 5.5, validation_severity: int = 0) -> void:
 	if bn == null:
 		return
 	var inset : float = radius + 4.5
@@ -117,6 +129,12 @@ static func draw_node_badges(canvas: Control, bn: BehaviorNode, radius: float = 
 		var c := Vector2(inset, inset)
 		var diamond := PackedVector2Array([c + Vector2(0, -radius), c + Vector2(radius, 0), c + Vector2(0, radius), c + Vector2(-radius, 0)])
 		canvas.draw_colored_polygon(diamond, Color(1.0, 0.72, 0.2, 1.0))
+	if validation_severity > 0:
+		var col : Color = Color(1.0, 0.28, 0.28, 1.0) if validation_severity >= 2 else Color(1.0, 0.78, 0.2, 1.0)
+		var tc := Vector2(canvas.size.x - inset, canvas.size.y - inset)
+		var r : float = radius + 1.0
+		var tri := PackedVector2Array([tc + Vector2(0.0, -r), tc + Vector2(r, r * 0.8), tc + Vector2(-r, r * 0.8)])
+		canvas.draw_colored_polygon(tri, col)
 
 #endregion
 
@@ -255,7 +273,29 @@ static func format_condition_text(bn: BehaviorNode, raw: String) -> String:
 		return out.left(35) + "…"
 	return out
 
-static func draw_condition_labels(overlay: Control, graph_edit: GraphEdit, connections_style: int, orientation: int) -> void:
+static func _condition_label_for(gn: GraphNode, port_idx: int) -> String:
+	if gn is BehaviorGraphNodeBase:
+		var bn : BehaviorNode = (gn as BehaviorGraphNodeBase).node
+		if bn == null or port_idx < 0 or port_idx >= bn.conditions.size():
+			return ""
+		return format_condition_text(bn, String(bn.conditions[port_idx].get("text", "")))
+	if gn is BehaviorGraphDebugNode:
+		var texts : PackedStringArray = (gn as BehaviorGraphDebugNode).condition_texts
+		if port_idx < 0 or port_idx >= texts.size():
+			return ""
+		var s : String = texts[port_idx]
+		return (s.left(35) + "…") if s.length() > 36 else s
+	return ""
+
+static func _condition_count_for(gn: GraphNode) -> int:
+	if gn is BehaviorGraphNodeBase:
+		var bn : BehaviorNode = (gn as BehaviorGraphNodeBase).node
+		return bn.conditions.size() if bn != null else 0
+	if gn is BehaviorGraphDebugNode:
+		return (gn as BehaviorGraphDebugNode).condition_texts.size()
+	return 0
+
+static func draw_condition_labels(overlay: Control, graph_edit: GraphEdit, connections_style: int, orientation: int, debug_states: Dictionary = {}, fade_duration: float = 1.2) -> void:
 	if overlay == null or graph_edit == null or graph_edit.zoom < CONDITION_PILL_MIN_ZOOM:
 		return
 	var font : Font = overlay.get_theme_default_font()
@@ -267,14 +307,15 @@ static func draw_condition_labels(overlay: Control, graph_edit: GraphEdit, conne
 	var curvature : float = graph_edit.connection_lines_curvature
 	var view_rect := Rect2(Vector2.ZERO, overlay.size).grow(160.0)
 	var connected : Dictionary = {}
+	var now_msec : int = Time.get_ticks_msec() if not debug_states.is_empty() else 0
 
 	for c in graph_edit.get_connection_list():
-		var from_gn := graph_edit.get_node_or_null(NodePath(c["from_node"])) as BehaviorGraphNodeBase
-		var to_gn := graph_edit.get_node_or_null(NodePath(c["to_node"])) as BehaviorGraphNodeBase
-		if from_gn == null or to_gn == null or not from_gn.visible or not to_gn.visible or from_gn.node == null:
+		var from_gn := graph_edit.get_node_or_null(NodePath(c["from_node"])) as GraphNode
+		var to_gn := graph_edit.get_node_or_null(NodePath(c["to_node"])) as GraphNode
+		if from_gn == null or to_gn == null or not from_gn.visible or not to_gn.visible:
 			continue
 		var from_port : int = int(c["from_port"])
-		if from_port < 0 or from_port >= from_gn.node.conditions.size() or from_port >= from_gn.get_output_port_count():
+		if from_port < 0 or from_port >= _condition_count_for(from_gn) or from_port >= from_gn.get_output_port_count():
 			continue
 		connected["%s:%d" % [from_gn.name, from_port]] = true
 		var to_port : int = int(c["to_port"])
@@ -285,20 +326,28 @@ static func draw_condition_labels(overlay: Control, graph_edit: GraphEdit, conne
 		var pos : Vector2 = _connection_pill_position(p0, p3, z, curvature, connections_style, orientation)
 		if not view_rect.has_point(pos):
 			continue
-		var label : String = format_condition_text(from_gn.node, String(from_gn.node.conditions[from_port].get("text", "")))
+		var label : String = _condition_label_for(from_gn, from_port)
 		if label.is_empty():
 			continue
-		_draw_condition_pill(overlay, pos, label, font, font_size, pad, from_gn.get_output_port_color(from_port), 1.0)
+		var accent : Color = from_gn.get_output_port_color(from_port)
+		if not debug_states.is_empty():
+			var st : Variant = debug_states.get(StringName(from_gn.name))
+			if st is Dictionary and int(st.get("condition", -1)) == from_port:
+				var fresh : float = clampf(1.0 - (now_msec - int(st["since"])) / (1000.0 * fade_duration), 0.0, 1.0)
+				accent = accent.lerp(Color(0.376, 0.875, 0.439, 1.0), fresh)
+		_draw_condition_pill(overlay, pos, label, font, font_size, pad, accent, 1.0)
 
 	for child in graph_edit.get_children():
-		var gn := child as BehaviorGraphNodeBase
-		if gn == null or not gn.visible or gn.node == null or gn.node.conditions.is_empty():
+		var gn := child as GraphNode
+		if gn == null or not gn.visible:
 			continue
-		var cond_count : int = mini(gn.node.conditions.size(), gn.get_output_port_count())
+		var cond_count : int = mini(_condition_count_for(gn), gn.get_output_port_count())
+		if cond_count == 0:
+			continue
 		for port_idx in cond_count:
 			if connected.has("%s:%d" % [gn.name, port_idx]):
 				continue
-			var label : String = format_condition_text(gn.node, String(gn.node.conditions[port_idx].get("text", "")))
+			var label : String = _condition_label_for(gn, port_idx)
 			if label.is_empty():
 				continue
 			var port_pos : Vector2 = gn.position + get_port_local_pos(gn, port_idx, false, orientation) * z
@@ -447,21 +496,150 @@ static func _round_polyline_corners(waypoints: PackedVector2Array, radius: float
 	pts.append(waypoints[waypoints.size() - 1])
 	return pts
 
-## Returns [param event] as an [InputEventKey] if [param graph_edit] is visible, no text field holds focus, and either the graph has focus or the mouse is over it; returns [code]null[/code] otherwise.
+## Returns [param event] as an [InputEventKey] if [param graph_edit] is visible, no text/tree/spin editor holds focus, no GUI drag is active, and either the graph has focus or the mouse is over it; returns [code]null[/code] otherwise.
 static func get_graph_key_event(graph_edit: GraphEdit, event: InputEvent) -> InputEventKey:
 	if graph_edit == null or not graph_edit.is_visible_in_tree():
 		return null
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return null
 	var vp := graph_edit.get_viewport()
+	if vp != null and vp.gui_is_dragging():
+		return null
 	var focus_owner : Control = vp.gui_get_focus_owner() if vp != null else null
-	if focus_owner is LineEdit or focus_owner is TextEdit:
+	if focus_owner is LineEdit or focus_owner is TextEdit or focus_owner is CodeEdit or focus_owner is SpinBox:
+		return null
+	if focus_owner is Tree and (focus_owner as Tree).is_editing():
 		return null
 	var graph_focused : bool = (focus_owner != null and (focus_owner == graph_edit or graph_edit.is_ancestor_of(focus_owner)))
 	var mouse_inside : bool = Rect2(Vector2.ZERO, graph_edit.size).has_point(graph_edit.get_local_mouse_position())
 	if not graph_focused and not mouse_inside:
 		return null
 	return event as InputEventKey
+
+## Finds the closest connection wire within [param max_dist] viewport pixels of [param viewport_pos], excluding wires attached to [param exclude_node].
+static func find_wire_near_point(graph_edit: GraphEdit, viewport_pos: Vector2, exclude_node: StringName, connections_style: int, orientation: int, max_dist: float = 22.0) -> Dictionary:
+	var z : float = graph_edit.zoom
+	var curvature : float = graph_edit.connection_lines_curvature
+	var best : Dictionary = {}
+	var best_d2 : float = max_dist * max_dist
+	for c in graph_edit.get_connection_list():
+		var fn := StringName(c["from_node"])
+		var tn := StringName(c["to_node"])
+		if fn == exclude_node or tn == exclude_node:
+			continue
+		var from_gn := graph_edit.get_node_or_null(NodePath(fn)) as GraphNode
+		var to_gn := graph_edit.get_node_or_null(NodePath(tn)) as GraphNode
+		if from_gn == null or to_gn == null or not from_gn.visible or not to_gn.visible:
+			continue
+		var fp : int = int(c["from_port"])
+		var tp : int = int(c["to_port"])
+		if fp < 0 or fp >= from_gn.get_output_port_count() or tp < 0 or tp >= to_gn.get_input_port_count():
+			continue
+		var p0 : Vector2 = from_gn.position + get_port_local_pos(from_gn, fp, false, orientation) * z
+		var p3 : Vector2 = to_gn.position + get_port_local_pos(to_gn, tp, true, orientation) * z
+		var pts : PackedVector2Array = _build_line_points(p0, p3, z, curvature, connections_style, orientation)
+		for i in range(pts.size() - 1):
+			var closest : Vector2 = Geometry2D.get_closest_point_to_segment(viewport_pos, pts[i], pts[i + 1])
+			var d2 : float = viewport_pos.distance_squared_to(closest)
+			if d2 < best_d2:
+				best_d2 = d2
+				best = {"connection": c, "pts": pts}
+	return best
+
+## Draws a glowing highlight polyline over a drop-on-wire candidate.
+static func draw_wire_highlight(overlay: Control, wire_info: Dictionary) -> void:
+	if overlay == null or wire_info.is_empty():
+		return
+	var pts : PackedVector2Array = wire_info["pts"]
+	if pts.size() >= 2:
+		overlay.draw_polyline(pts, Color(0.45, 0.85, 1.0, 0.9), 4.0, true)
+
+## Computes an orientation-aware layered BFS layout map ({node_name -> Vector2}) for all visible [BehaviorGraphNodeBase] children in [param graph_edit].
+static func compute_auto_layout(graph_edit: GraphEdit, orientation: int, gap_main: float = 90.0, gap_cross: float = 50.0) -> Dictionary:
+	var gns : Dictionary[StringName, GraphNode] = {}
+	var in_deg : Dictionary[StringName, int] = {}
+	var adj : Dictionary[StringName, Array] = {}
+	for child in graph_edit.get_children():
+		var gn := child as BehaviorGraphNodeBase
+		if gn == null or not gn.visible:
+			continue
+		var n := StringName(gn.name)
+		gns[n] = gn
+		in_deg[n] = 0
+		adj[n] = []
+	if gns.is_empty():
+		return {}
+
+	for c in graph_edit.get_connection_list():
+		var fn := StringName(c["from_node"])
+		var tn := StringName(c["to_node"])
+		if gns.has(fn) and gns.has(tn) and fn != tn:
+			if not (adj[fn] as Array).has(tn):
+				(adj[fn] as Array).append(tn)
+				in_deg[tn] = in_deg[tn] + 1
+
+	var depth : Dictionary[StringName, int] = {}
+	var queue : Array[StringName] = []
+	for n in gns:
+		var bn : BehaviorNode = (gns[n] as BehaviorGraphNodeBase).node
+		if (bn != null and bn.is_starting_node) or in_deg[n] == 0:
+			depth[n] = 0
+			queue.append(n)
+	if queue.is_empty():
+		var first_n : StringName = gns.keys()[0]
+		depth[first_n] = 0
+		queue.append(first_n)
+
+	var head : int = 0
+	while head < queue.size():
+		var curr : StringName = queue[head]
+		head += 1
+		var next_d : int = depth[curr] + 1
+		for nxt : StringName in adj[curr]:
+			if not depth.has(nxt):
+				depth[nxt] = next_d
+				queue.append(nxt)
+	# Include any disconnected cycle components
+	for n in gns:
+		if not depth.has(n):
+			depth[n] = 0
+
+	var layers : Dictionary[int, Array] = {}
+	var max_layer : int = 0
+	for n in depth:
+		var d : int = depth[n]
+		max_layer = maxi(max_layer, d)
+		if not layers.has(d):
+			layers[d] = []
+		(layers[d] as Array).append(n)
+
+	var horiz : bool = orientation == Orientation.HORIZONTAL
+	var origin : Vector2 = gns[queue[0]].position_offset
+	var result : Dictionary = {}
+	var cursor_main : float = origin.x if horiz else origin.y
+	for d in range(max_layer + 1):
+		if not layers.has(d):
+			continue
+		var layer : Array = layers[d]
+		layer.sort_custom(func(a: StringName, b: StringName) -> bool:
+			var pa : Vector2 = gns[a].position_offset
+			var pb : Vector2 = gns[b].position_offset
+			return (pa.y < pb.y) if horiz else (pa.x < pb.x)
+		)
+		var total_cross : float = 0.0
+		var max_main : float = 0.0
+		for n : StringName in layer:
+			var sz : Vector2 = gns[n].size
+			total_cross += (sz.y if horiz else sz.x)
+			max_main = maxf(max_main, sz.x if horiz else sz.y)
+		total_cross += gap_cross * maxi(0, layer.size() - 1)
+		var cursor_cross : float = (origin.y if horiz else origin.x) - total_cross * 0.5
+		for n : StringName in layer:
+			var sz : Vector2 = gns[n].size
+			result[n] = Vector2(cursor_main, cursor_cross) if horiz else Vector2(cursor_cross, cursor_main)
+			cursor_cross += (sz.y if horiz else sz.x) + gap_cross
+		cursor_main += max_main + gap_main
+	return result
 
 ## Smoothly centers and zooms [param graph_edit] onto the currently selected [GraphElement]s, or onto all visible [GraphElement]s if none are selected.
 static func focus_selection(graph_edit: GraphEdit, duration: float = 0.22) -> void:

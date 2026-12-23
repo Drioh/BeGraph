@@ -38,6 +38,16 @@ class SharedBlackboard:
 			if k.begins_with(prefix):
 				_store.erase(k)
 
+## Returns a compact display tag for [param v]'s [enum ShareScope] (empty for LOCAL).
+static func format_share_scope_tag(v: BlackboardVariable) -> String:
+	if v == null:
+		return ""
+	match v.share_scope:
+		ShareScope.GRAPH_ASSET: return "[ASSET]"
+		ShareScope.CHANNEL: return "[CH:%s]" % (String(v.share_channel) if v.share_channel != &"" else "default")
+		ShareScope.GLOBAL: return "[GLOBAL]"
+		_: return ""
+
 ## Messages exchanged via EngineDebugger between game (Bridge) and editor (Plugin).
 ## Formerly its own class (BeGraphProtocol, Debug/BehaviorGraphProtocol.gd), folded in here
 ## so every addon-wide constant lives in a single place.
@@ -105,7 +115,7 @@ static func setup_blackboard_panel(tree: Tree, toggle: Button = null, panel: Con
 		panel.visible = toggle.button_pressed
 
 ## Creates or updates a single row in-place inside a two-column blackboard [Tree] tracked by [param rows].
-static func upsert_blackboard_row(tree: Tree, rows: Dictionary, var_name: String, type: int, value: Variant, icon: Texture2D = null) -> TreeItem:
+static func upsert_blackboard_row(tree: Tree, rows: Dictionary, var_name: String, type: int, value: Variant, icon: Texture2D = null, scope_tag: String = "") -> TreeItem:
 	var root := tree.get_root()
 	if root == null:
 		root = tree.create_item()
@@ -113,10 +123,10 @@ static func upsert_blackboard_row(tree: Tree, rows: Dictionary, var_name: String
 	if item == null:
 		item = tree.create_item(root)
 		rows[var_name] = item
-		item.set_text(0, var_name)
+	item.set_text(0, "%s %s" % [var_name, scope_tag] if not scope_tag.is_empty() else var_name)
 	if icon != null:
 		item.set_icon(0, icon)
-	item.set_tooltip_text(0, type_string(type))
+	item.set_tooltip_text(0, type_string(type) if scope_tag.is_empty() else "%s %s" % [type_string(type), scope_tag])
 	item.set_text(1, str(value))
 	return item
 

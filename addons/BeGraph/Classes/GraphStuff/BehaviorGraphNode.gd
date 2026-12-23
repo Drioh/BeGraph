@@ -120,7 +120,9 @@ static func _add_inline_control(bn: BehaviorNode, edit: BehaviorGraphEdit, key: 
 	container.add_child(control)
 	control.graph_edit = edit
 
-	var bb : Array[BlackboardVariable] = edit.current_graph.blackboard if (edit != null and edit.current_graph != null) else [] as Array[BlackboardVariable]
+	var bb : Array[BlackboardVariable] = []
+	if edit != null and edit.current_graph != null:
+		bb = edit.current_graph.blackboard
 	if not control.setup_variable_editor(bn, associated_property, bb):
 		push_warning("No available editor for \"%s\" (type %s)" % [key, typeof(value)])
 		_add_label("{%s}" % key, container)

@@ -102,20 +102,21 @@ func _send_properties_delta(path: String, graph: BehaviorGraph, last: Dictionary
 	if deltas.size() > 0:
 		EngineDebugger.send_message(BG.Protocol.PROPERTIES, [path, deltas])
 
-## Sends only the blackboard entries whose value changed since the previous broadcast for this agent, as [code][name:String, type:int, value][/code] triples.
+## Sends only the blackboard entries whose value changed since the previous broadcast for this agent, as [code][name:String, type:int, value, scope_tag:String][/code] tuples.
 func _send_blackboard_delta(path: String, graph: BehaviorGraph, last: Dictionary) -> Dictionary:
 	var current : Dictionary = _blackboard_snapshot(graph)
 	var deltas : Array = []
 	for key in current:
 		if last.get(key) != current[key]:
-			deltas.append([key, current[key][0], current[key][1]])
+			deltas.append([key, current[key][0], current[key][1], current[key][2]])
 	if deltas.size() > 0:
 		EngineDebugger.send_message(BG.Protocol.BLACKBOARD, [path, deltas])
 	return current
 
-## Builds a [code]{variable name (StringName): [type:int, value]}[/code] snapshot of [param graph]'s blackboard, used to seed [member _last_sent_blackboard] right after the full structure (with its own, independently-built blackboard array) has been sent, so the next delta only reports genuinely new changes.
+## Builds a [code]{variable name (String): [type:int, value, scope_tag:String]}[/code] snapshot of [param graph]'s blackboard.
 func _blackboard_snapshot(graph: BehaviorGraph) -> Dictionary:
 	var ret : Dictionary = {}
 	for variable in graph.blackboard:
-		ret[String(variable.name)] = [typeof(variable.value), BG.Protocol.safe_value(variable.value)]
+		if variable != null:
+			ret[String(variable.name)] = [typeof(variable.value), BG.Protocol.safe_value(variable.value), BG.format_share_scope_tag(variable)]
 	return ret

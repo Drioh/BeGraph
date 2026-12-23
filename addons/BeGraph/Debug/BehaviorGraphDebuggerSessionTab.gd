@@ -29,11 +29,14 @@ func set_blackboard(blackboard: Dictionary) -> void:
 	blackboard_tree.clear()
 	blackboard_tree.create_item()
 	for var_name in blackboard:
-		var icon := EditorInterface.get_editor_theme().get_icon(type_string(blackboard[var_name][0]), "EditorIcons")
-		BG.upsert_blackboard_row(blackboard_tree, _blackboard_rows, var_name, blackboard[var_name][0], blackboard[var_name][1], icon)
+		var entry : Array = blackboard[var_name]
+		var icon := EditorInterface.get_editor_theme().get_icon(type_string(entry[0]), "EditorIcons")
+		var tag : String = String(entry[2]) if entry.size() > 2 else ""
+		BG.upsert_blackboard_row(blackboard_tree, _blackboard_rows, var_name, entry[0], entry[1], icon, tag)
 
-## Applies a partial update - an Array of [code][name:String, type:int, value][/code] entries (see [method BehaviorGraphDebugBridge._send_blackboard_delta]) - without rebuilding unaffected rows.
+## Applies a partial update - an Array of [code][name:String, type:int, value, scope_tag:String][/code] entries - without rebuilding unaffected rows.
 func apply_blackboard_delta(deltas: Array) -> void:
 	for entry in deltas:
 		var icon := EditorInterface.get_editor_theme().get_icon(type_string(entry[1]), "EditorIcons")
-		BG.upsert_blackboard_row(blackboard_tree, _blackboard_rows, String(entry[0]), entry[1], entry[2], icon)
+		var tag : String = String(entry[3]) if entry.size() > 3 else ""
+		BG.upsert_blackboard_row(blackboard_tree, _blackboard_rows, String(entry[0]), entry[1], entry[2], icon, tag)

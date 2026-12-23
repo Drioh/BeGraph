@@ -62,15 +62,18 @@ var _focus_key: Key = KEY_F
 var _mute_key: Key = KEY_M
 var _breakpoint_key: Key = KEY_B
 var _toggle_frame_key: Key = KEY_G
+var _toggle_info_key: Key = KEY_I
+var _auto_layout_key: Key = KEY_L
 var _quick_create_hotkeys: Dictionary[Key, String] = {}
 ## Lightweight viewport overlay drawing condition pills on wires and unconnected condition ports.
 var _label_overlay: Control = null
 ## Currently selected inner step inside a [BehaviorSequenceBlock] (null when a top-level node or nothing is selected).
 var _selected_step: BehaviorNode = null
 var _selected_step_block: StringName = &""
-## Active vertical snap state while dragging a single stackable linear node.
+## Active vertical snap / drop-on-wire state while dragging a single linear node.
 var _snap_dragged: BehaviorGraphNodeBase = null
 var _snap_target: Dictionary = {}
+var _wire_drop_target: Dictionary = {}
 #endregion
 
 ## Emitted whenever the selection changes to a single [BehaviorGraphNodeBase]; carries its
@@ -78,10 +81,14 @@ var _snap_target: Dictionary = {}
 signal selected_node_changed(node: BehaviorNode)
 ## Emitted whenever an undoable edit modifies the current graph.
 signal graph_modified
-## Emitted when the user presses Ctrl+S inside the graph editor.
-signal save_requested
+## Emitted when the user presses Ctrl+S (save_as = false) or Ctrl+Shift+S (save_as = true).
+signal save_requested(save_as: bool)
 ## Emitted when a compact inline button requests opening the node info panel for [param node].
 signal inspect_node_requested(node: BehaviorNode)
+## Emitted when the user presses the Info Panel toggle hotkey (default I).
+signal toggle_info_panel_requested
+## Emitted when the user double-clicks a [Run Subgraph] node with a valid subgraph path.
+signal open_subgraph_requested(path: String)
 
 #region Lifecycle
 
@@ -105,15 +112,11 @@ func _ready() -> void:
 	begin_node_move.connect(_on_begin_node_move)
 	end_node_move.connect(_on_end_node_move)
 
-	_label_overlay = Control.new()
-	_label_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_label_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_label_overlay.clip_contents = true
-	add_child(_label_overlay)
-	_label_overlay.draw.connect(_on_draw_condition_labels)
+	_label_overlay = BehaviorGraphLayout.create_label_overlay(self, _on_draw_condition_labels)
 	scroll_offset_changed.connect(queue_condition_labels_redraw.unbind(1))
 	resized.connect(queue_condition_labels_redraw)
 	graph_modified.connect(queue_condition_labels_redraw)
+	graph_modified.connect(_refresh_validation, CONNECT_DEFERRED)
 
 	_apply_graph_settings()
 	BG.set_signal(ProjectSettings.settings_changed, _apply_graph_settings, true)
@@ -128,6 +131,8 @@ func _ready() -> void:
 			_ensure_node_popup.call_deferred()
 
 func _exit_tree() -> void:
+	if current_graph != null:
+		BG.set_signal(current_graph.changed, _refresh_validation, false)
 	BG.set_signal(ProjectSettings.settings_changed, _apply_graph_settings, false)
 	if Engine.is_editor_hint():
 		var fs := EditorInterface.get_resource_filesystem()
@@ -145,6 +150,8 @@ func _on_draw_condition_labels() -> void:
 	BehaviorGraphLayout.draw_condition_labels(_label_overlay, self, _connections_style, _orientation)
 	if not _snap_target.is_empty():
 		BehaviorGraphSequenceBlock.draw_snap_preview(_label_overlay, self, _snap_target)
+	elif not _wire_drop_target.is_empty():
+		BehaviorGraphLayout.draw_wire_highlight(_label_overlay, _wire_drop_target)
 
 func _apply_graph_settings() -> void:
 	BehaviorGraphLayout.apply_grid_style(self)
@@ -157,6 +164,8 @@ func _apply_graph_settings() -> void:
 	_mute_key = BG.resolve_keycode_setting(BehaviorGraphLayout.TOGGLE_MUTE_KEY_SETTING, "M", KEY_M)
 	_breakpoint_key = BG.resolve_keycode_setting(BehaviorGraphLayout.TOGGLE_BREAKPOINT_KEY_SETTING, "B", KEY_B)
 	_toggle_frame_key = BG.resolve_keycode_setting(BehaviorGraphLayout.TOGGLE_FRAME_KEY_SETTING, "G", KEY_G)
+	_toggle_info_key = BG.resolve_keycode_setting(BehaviorGraphLayout.TOGGLE_INFO_PANEL_KEY_SETTING, "I", KEY_I)
+	_auto_layout_key = BG.resolve_keycode_setting(BehaviorGraphLayout.AUTO_LAYOUT_KEY_SETTING, "L", KEY_L)
 	_quick_create_hotkeys.clear()
 	for entry in QUICK_CREATE_HOTKEYS:
 		var k : Key = BG.resolve_keycode_setting(entry[0], entry[1], entry[2])
@@ -176,8 +185,8 @@ func invalidate_node_script(script_path: String) -> void:
 	if _script_metadata_cache.erase(script_path):
 		_node_popup_dirty = true
 
-func _input(event: InputEvent) -> void:
-	if current_graph == null:
+func _shortcut_input(event: InputEvent) -> void:
+	if current_graph == null or (_node_popup != null and _node_popup.visible):
 		return
 	var key_event := BehaviorGraphLayout.get_graph_key_event(self, event)
 	if key_event == null:
@@ -193,22 +202,89 @@ func _input(event: InputEvent) -> void:
 			toggle_selected_nodes_debug_flag(&"breakpoint")
 		elif key_event.keycode == _toggle_frame_key:
 			toggle_frame_on_selection()
+		elif key_event.keycode == _toggle_info_key:
+			toggle_info_panel_requested.emit()
+		elif key_event.keycode == _auto_layout_key:
+			auto_layout_graph()
 		elif _quick_create_hotkeys.has(key_event.keycode):
 			_quick_create_node(_quick_create_hotkeys[key_event.keycode])
 		else:
 			handled = false
 	elif key_event.ctrl_pressed and not key_event.alt_pressed and not key_event.shift_pressed:
 		match key_event.keycode:
+			KEY_A: _select_all()
 			KEY_C: copy_selected_nodes()
 			KEY_X: _on_cut_nodes_request()
 			KEY_V: _on_paste_nodes_request()
 			KEY_D: duplicate_selected_nodes()
-			KEY_S: save_requested.emit()
+			KEY_S: save_requested.emit(false)
 			_: handled = false
+	elif key_event.ctrl_pressed and key_event.shift_pressed and not key_event.alt_pressed and key_event.keycode == KEY_S:
+		save_requested.emit(true)
+	elif key_event.alt_pressed and not key_event.ctrl_pressed and not key_event.shift_pressed and (key_event.keycode == KEY_DELETE or key_event.keycode == KEY_BACKSPACE):
+		bypass_delete_selected_node()
 	else:
 		handled = false
 	if handled:
 		get_viewport().set_input_as_handled()
+
+func _select_all() -> void:
+	for child in get_children():
+		if child is GraphElement:
+			(child as GraphElement).selected = true
+
+## Arranges all visible nodes into an orientation-aware layered tree layout as a single undoable action.
+func auto_layout_graph() -> void:
+	var target_pos : Dictionary = BehaviorGraphLayout.compute_auto_layout(self, _orientation)
+	if target_pos.is_empty():
+		return
+	var prev_pos : Dictionary = {}
+	for n in target_pos:
+		var el := get_node_or_null(NodePath(n)) as GraphElement
+		if el != null:
+			prev_pos[n] = el.position_offset
+	_apply_positions(target_pos)
+	_commit_undo("Auto Layout", [[&"_apply_positions", target_pos]], [[&"_apply_positions", prev_pos]])
+
+## Removes a single selected linear node while bridging its incoming connections directly to its outgoing connections (Alt+Delete).
+func bypass_delete_selected_node() -> void:
+	var selected := _get_selected_nodes()
+	if selected.size() != 1:
+		return
+	var gn : BehaviorGraphNodeBase = selected[0]
+	if gn.node == null or not gn.node.input or not gn.node.output or not gn.node.conditions.is_empty() or gn.node.is_starting_node:
+		return
+	var node_name : StringName = StringName(gn.name)
+	var touched : Array[Dictionary] = []
+	var in_conns : Array[Dictionary] = []
+	var out_conns : Array[Dictionary] = []
+	for c in get_connection_list():
+		var fn := StringName(c["from_node"])
+		var tn := StringName(c["to_node"])
+		if fn != node_name and tn != node_name:
+			continue
+		touched.append(c)
+		if tn == node_name:
+			in_conns.append(c)
+		elif fn == node_name:
+			out_conns.append(c)
+
+	var bridges : Array[Dictionary] = []
+	for ic in in_conns:
+		for oc in out_conns:
+			var fn := StringName(ic["from_node"])
+			var tn := StringName(oc["to_node"])
+			if fn != tn:
+				bridges.append(_make_connection(fn, int(ic["from_port"]), tn, int(oc["to_port"])))
+
+	var rem_nodes : Array[BehaviorNode] = [gn.node]
+	var empty_n : Array[BehaviorNode] = []
+	_do_swap_graph_batch(rem_nodes, touched, empty_n, bridges)
+	_commit_undo(
+		"Bypass Delete",
+		[[&"_do_swap_graph_batch", rem_nodes, touched, empty_n, bridges]],
+		[[&"_do_swap_graph_batch", empty_n, bridges, rem_nodes, touched]]
+	)
 
 func _commit_undo(action_name: String, do_steps: Array, undo_steps: Array) -> void:
 	graph_modified.emit()
@@ -321,6 +397,8 @@ func toggle_frame_on_selection() -> void:
 
 ## Clears the current visual graph (connections and [BehaviorGraphNode] children), loads [param graph] as [member current_graph], and rebuilds it via [method load_nodes] and [method load_connections].
 func set_graph(graph: BehaviorGraph) -> void:
+	if current_graph != null:
+		BG.set_signal(current_graph.changed, _refresh_validation, false)
 	current_graph = null
 	_selected_step = null
 	_selected_step_block = &""
@@ -338,6 +416,7 @@ func set_graph(graph: BehaviorGraph) -> void:
 		queue_condition_labels_redraw()
 		return
 
+	BG.set_signal(current_graph.changed, _refresh_validation, true, CONNECT_DEFERRED)
 	for node_to_load in current_graph.nodes.values():
 		if node_to_load != null:
 			load_node(node_to_load)
@@ -349,6 +428,7 @@ func set_graph(graph: BehaviorGraph) -> void:
 		if frame_node != null:
 			load_frame(frame_node)
 	queue_condition_labels_redraw()
+	_refresh_validation.call_deferred()
 
 ## Instantiates the visual node for [param node_to_load], restoring its name and position.[br]
 ## If [param register_in_graph] is [code]true[/code] the [BehaviorNode] is also added to [member current_graph] (used when creating nodes at runtime, e.g. paste/duplicate); when loading an existing graph it is already there.[br]
@@ -1435,8 +1515,8 @@ func _on_begin_node_move() -> void:
 		_move_start_positions[StringName(element.name)] = element.position_offset
 		if element is BehaviorGraphNodeBase:
 			selected_single = element as BehaviorGraphNodeBase
-	if _orientation == BehaviorGraphLayout.Orientation.VERTICAL and _move_start_positions.size() == 1 \
-			and selected_single != null and selected_single.node != null and selected_single.node.is_stackable_linear_node():
+	if _move_start_positions.size() == 1 and selected_single != null and selected_single.node != null \
+			and selected_single.node.input and selected_single.node.output and selected_single.node.conditions.is_empty() and not selected_single.node.is_starting_node:
 		_snap_dragged = selected_single
 		BG.set_signal(_snap_dragged.position_offset_changed, _on_dragged_node_moved, true)
 
@@ -1444,14 +1524,21 @@ func _on_dragged_node_moved() -> void:
 	if _snap_dragged == null or not is_instance_valid(_snap_dragged):
 		return
 	_snap_target = BehaviorGraphSequenceBlock.find_snap_target(self, _snap_dragged)
+	if _snap_target.is_empty() and get_connection_list_from_node(_snap_dragged.name).is_empty():
+		var center_vp : Vector2 = _snap_dragged.position + _snap_dragged.size * 0.5 * zoom
+		_wire_drop_target = BehaviorGraphLayout.find_wire_near_point(self, center_vp, StringName(_snap_dragged.name), _connections_style, _orientation)
+	else:
+		_wire_drop_target.clear()
 	queue_condition_labels_redraw()
 
 func _clear_snap_tracking() -> void:
 	if _snap_dragged != null and is_instance_valid(_snap_dragged):
 		BG.set_signal(_snap_dragged.position_offset_changed, _on_dragged_node_moved, false)
 	_snap_dragged = null
-	if not _snap_target.is_empty():
-		_snap_target.clear()
+	var had_preview : bool = not _snap_target.is_empty() or not _wire_drop_target.is_empty()
+	_snap_target.clear()
+	_wire_drop_target.clear()
+	if had_preview:
 		queue_condition_labels_redraw()
 
 func _on_end_node_move() -> void:
@@ -1459,6 +1546,7 @@ func _on_end_node_move() -> void:
 	_move_start_positions = {}
 	var dragged : BehaviorGraphNodeBase = _snap_dragged
 	var snap : Dictionary = _snap_target.duplicate()
+	var wire_drop : Dictionary = _wire_drop_target.duplicate()
 	_clear_snap_tracking()
 
 	if not snap.is_empty() and dragged != null and is_instance_valid(dragged) and start.has(StringName(dragged.name)):
@@ -1478,6 +1566,23 @@ func _on_end_node_move() -> void:
 				BehaviorGraphSequenceBlock.insert_into_block(self, dragged, target as BehaviorGraphSequenceBlock, int(snap["index"]))
 				return
 
+	if not wire_drop.is_empty() and dragged != null and is_instance_valid(dragged) and start.has(StringName(dragged.name)):
+		var orig : Dictionary = wire_drop["connection"]
+		var dragged_name : StringName = StringName(dragged.name)
+		var split_conns : Array[Dictionary] = [
+			_make_connection(StringName(orig["from_node"]), int(orig["from_port"]), dragged_name, 0),
+			_make_connection(dragged_name, 0, StringName(orig["to_node"]), int(orig["to_port"])),
+		]
+		var end_map : Dictionary = {dragged_name: dragged.position_offset}
+		_do_disconnect(orig)
+		_do_connect_many(split_conns)
+		_commit_undo(
+			"Insert on Wire",
+			[[&"_apply_positions", end_map], [&"_do_disconnect", orig], [&"_do_connect_many", split_conns]],
+			[[&"_do_disconnect_many", split_conns], [&"_do_connect", orig], [&"_apply_positions", start]]
+		)
+		return
+
 	if start.is_empty(): return
 
 	var end : Dictionary = {}
@@ -1492,6 +1597,91 @@ func _on_end_node_move() -> void:
 	if not moved: return
 
 	_commit_undo("Move", [[&"_apply_positions", end]], [[&"_apply_positions", start]])
+
+## Recomputes live reachability (BFS from entry points) and per-node error/warning badges without any _process() polling.
+func _refresh_validation() -> void:
+	if current_graph == null:
+		return
+	var reachable : Dictionary = {}
+	var queue : Array[StringName] = []
+	for key : StringName in current_graph.nodes:
+		var bn : BehaviorNode = current_graph.nodes[key]
+		if bn != null and bn.is_starting_node:
+			reachable[key] = true
+			queue.append(key)
+	var head : int = 0
+	while head < queue.size():
+		var curr : BehaviorNode = current_graph.nodes.get(queue[head], null)
+		head += 1
+		if curr == null:
+			continue
+		for nxt : StringName in curr._next_ref:
+			if nxt != &"" and not reachable.has(nxt):
+				reachable[nxt] = true
+				queue.append(nxt)
+		for cond in curr.conditions:
+			var cn : StringName = StringName(cond["next"]) if cond["next"] else &""
+			if cn != &"" and not reachable.has(cn):
+				reachable[cn] = true
+				queue.append(cn)
+
+	for child in get_children():
+		var gn := child as BehaviorGraphNodeBase
+		if gn == null or gn.node == null:
+			continue
+		var issues : Array = _collect_node_validation(gn.node)
+		var unreachable : bool = not reachable.has(StringName(gn.name)) and gn.node.node_category != "comment_node"
+		gn.apply_validation(int(issues[0]), String(issues[1]), unreachable)
+
+## Returns [severity:int (0=ok, 1=warning, 2=error), message:String] for [param bn] (recursing into SequenceBlock steps).
+func _collect_node_validation(bn: BehaviorNode) -> Array:
+	var severity : int = 0
+	var msgs : PackedStringArray = PackedStringArray()
+
+	for prop_name : StringName in bn._blackboard_bindings:
+		var bb_key : StringName = bn._blackboard_bindings[prop_name]
+		var bb_var : BlackboardVariable = current_graph.get_blackboard_property(bb_key)
+		if bb_var == null:
+			severity = 2
+			msgs.append("Error: missing blackboard key '%s' on '%s'" % [bb_key, prop_name])
+		else:
+			var p_type : Variant = bn.get_node_property_info(prop_name, "type")
+			if p_type != null and not BG.is_type_compatible(typeof(bb_var.value), int(p_type)):
+				severity = 2
+				msgs.append("Error: blackboard key '%s' has incompatible type for '%s'" % [bb_key, prop_name])
+
+	if String(bn.decorator.get("type", "none")) == "condition":
+		var dec_key := StringName(bn.decorator.get("blackboard_key", &""))
+		if dec_key != &"":
+			var dec_var : BlackboardVariable = current_graph.get_blackboard_property(dec_key)
+			if dec_var == null or typeof(dec_var.value) != TYPE_BOOL:
+				severity = 2
+				msgs.append("Error: decorator condition key '%s' missing or not bool" % dec_key)
+
+	if "subgraph" in bn and bn.get(&"subgraph") == null:
+		severity = 2
+		msgs.append("Error: no subgraph assigned")
+
+	for p in bn.get_behavior_property_list():
+		if int(p["type"]) == TYPE_NODE_PATH:
+			var pname := StringName(p["name"])
+			if not bn._blackboard_bindings.has(pname):
+				var val : Variant = bn.get(pname)
+				if val == null or (val is NodePath and val == NodePath("")):
+					severity = maxi(severity, 1)
+					msgs.append("Warning: empty NodePath '%s'" % pname)
+
+	if bn is BehaviorSequenceBlock:
+		for i in (bn as BehaviorSequenceBlock).steps.size():
+			var step : BehaviorNode = (bn as BehaviorSequenceBlock).steps[i]
+			if step == null:
+				continue
+			var sub : Array = _collect_node_validation(step)
+			if int(sub[0]) > 0:
+				severity = maxi(severity, int(sub[0]))
+				msgs.append("Step #%d — %s" % [i + 1, String(sub[1])])
+
+	return [severity, "\n".join(msgs)]
 
 func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
 	return data is Dictionary and data.get("type") == &"begraph_step"

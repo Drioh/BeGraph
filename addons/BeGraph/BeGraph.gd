@@ -9,6 +9,7 @@ var dock : EditorDock
 var begraph_dock : Control
 
 var _pending_graph : BehaviorGraph = null
+var _pending_breadcrumbs : Array[String] = []
 
 var _confirm_dialog : ConfirmationDialog
 
@@ -61,6 +62,8 @@ const SETTINGS : Dictionary[String,Variant]={
 	"BeGraph/hotkeys/create_push_error_key": "E",
 	"BeGraph/hotkeys/create_push_warning_key": "W",
 	"BeGraph/hotkeys/toggle_frame_key": "G",
+	"BeGraph/hotkeys/toggle_info_panel_key": "I",
+	"BeGraph/hotkeys/auto_layout_key": "L",
 	"BeGraph/graph_settings/graph_grid_style": 1,
 	"BeGraph/graph_settings/graph_connections_style": 0,
 	"BeGraph/graph_settings/graph_orientation": 0,
@@ -169,7 +172,9 @@ func _connect_dock_buttons() -> void:
 	begraph_dock.load_button.pressed.connect(_on_load_pressed)
 	begraph_dock.intro_load_button.pressed.connect(_on_load_pressed)
 	begraph_dock.embed_button.pressed.connect(_on_embed_pressed)
-	begraph_dock.graph_edit.save_requested.connect(_on_save_pressed)
+	begraph_dock.graph_edit.save_requested.connect(_on_save_requested)
+	begraph_dock.graph_edit.open_subgraph_requested.connect(_on_open_subgraph_requested)
+	begraph_dock.breadcrumb_clicked.connect(_on_breadcrumb_clicked)
 
 ## Callback for [signal EditorFileSystem.filesystem_changed]: unloads the currently edited graph if its file no longer exists on disk.
 func _on_filesystem_changed() -> void:
@@ -199,37 +204,76 @@ func _on_embed_pressed() -> void:
 
 #region Graph opening / saving
 
-func _request_open_graph(new_graph: BehaviorGraph, force_reload: bool = false) -> void:
+func _request_open_graph(new_graph: BehaviorGraph, force_reload: bool = false, breadcrumbs: Array[String] = []) -> void:
 	if begraph_dock.loaded_graph == null or new_graph == null:
-		begraph_dock.load_graph(new_graph)
+		_apply_open_graph(new_graph, breadcrumbs)
 		return
 
 	var same_graph : bool = (new_graph == begraph_dock.loaded_graph) \
 		or (new_graph.resource_path != "" and new_graph.resource_path == begraph_dock.loaded_source_path)
 	if same_graph:
 		if force_reload:
-			begraph_dock.load_graph(new_graph)
+			_apply_open_graph(new_graph, breadcrumbs)
 		else:
 			begraph_dock.edit_graph()
 		return
 
 	if not begraph_dock.is_dirty:
-		begraph_dock.load_graph(new_graph)
+		_apply_open_graph(new_graph, breadcrumbs)
 		return
 
 	_pending_graph = new_graph
+	_pending_breadcrumbs = breadcrumbs.duplicate()
 	_confirm_dialog.popup_centered()
+
+func _apply_open_graph(graph: BehaviorGraph, breadcrumbs: Array[String]) -> void:
+	begraph_dock.load_graph(graph)
+	var target_crumbs : Array[String] = []
+	if graph != null:
+		target_crumbs = breadcrumbs
+	begraph_dock.set_breadcrumbs(target_crumbs)
 
 func _on_abandon_confirmed() -> void:
 	var graph : BehaviorGraph = _pending_graph
+	var crumbs : Array[String] = _pending_breadcrumbs
 	_pending_graph = null
-	_save_loaded_graph(func(): begraph_dock.load_graph(graph))
+	_pending_breadcrumbs = []
+	_save_loaded_graph(func(): _apply_open_graph(graph, crumbs))
 
 func _on_abandon_canceled() -> void:
 	var graph : BehaviorGraph = _pending_graph
+	var crumbs : Array[String] = _pending_breadcrumbs
 	_pending_graph = null
-	begraph_dock.load_graph(graph)
+	_pending_breadcrumbs = []
+	_apply_open_graph(graph, crumbs)
 	_confirm_dialog.hide()
+
+func _on_open_subgraph_requested(sub_path: String) -> void:
+	var res := load(sub_path)
+	if res is not BehaviorGraph:
+		push_error("\"%s\" is not a valid Behavior Graph" % sub_path)
+		return
+	var next_crumbs : Array[String] = begraph_dock.get_breadcrumbs()
+	if begraph_dock.loaded_source_path != "":
+		next_crumbs.append(begraph_dock.loaded_source_path)
+	_request_open_graph(res as BehaviorGraph, false, next_crumbs)
+
+func _on_breadcrumb_clicked(index: int) -> void:
+	var crumbs : Array[String] = begraph_dock.get_breadcrumbs()
+	if index < 0 or index >= crumbs.size():
+		return
+	var res := load(crumbs[index])
+	if res is BehaviorGraph:
+		var next_crumbs : Array[String] = []
+		for i in index:
+			next_crumbs.append(crumbs[i])
+		_request_open_graph(res as BehaviorGraph, false, next_crumbs)
+
+func _on_save_requested(save_as: bool) -> void:
+	if save_as:
+		_save_loaded_graph(Callable(), true)
+	else:
+		_on_save_pressed()
 
 func _save_loaded_graph(on_saved: Callable = Callable(), force_dialog: bool = false) -> void:
 	if begraph_dock.loaded_graph == null:

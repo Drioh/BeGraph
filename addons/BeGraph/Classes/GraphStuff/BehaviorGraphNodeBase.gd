@@ -12,6 +12,9 @@ const MUTE_ALPHA := 0.45
 
 ## The [BehaviorNode] represented by this visual node.
 var node: BehaviorNode
+var _validation_severity: int = 0
+var _validation_message: String = ""
+var _is_unreachable: bool = false
 
 ## Assigns [param n], configures slot/title/position and debug visuals, then calls [method _on_node_set] so subclasses can build their own specific body/behavior.
 func set_node(n: BehaviorNode) -> void:
@@ -45,30 +48,53 @@ func set_node_color(category: String) -> void:
 	var selection_color : Color = ProjectSettings.get_setting("%s/border" % category)
 	BehaviorGraphLayout.apply_node_colors(self, background_color, selection_color)
 
-## Refreshes lightweight Mute (reduced opacity) and Breakpoint (red border + top-right dot) indicators on this visual node.
+## Refreshes lightweight Mute (reduced opacity), Breakpoint (red border + top-right dot), Unreachable dimming, and Validation indicators on this visual node.
 func refresh_debug_visual() -> void:
 	if node == null:
 		return
-	modulate.a = MUTE_ALPHA if node.mute_enabled else 1.0
+	modulate.a = MUTE_ALPHA if node.mute_enabled else (0.65 if _is_unreachable else 1.0)
 	if node.breakpointable:
 		var panel_style := get_theme_stylebox("panel") as StyleBoxFlat
 		if panel_style != null:
 			panel_style.set_border_width_all(2 if node.breakpoint_enabled else 0)
 			if node.breakpoint_enabled:
 				panel_style.border_color = BREAKPOINT_COLOR
-	tooltip_text = BG.format_decorator_summary(node.decorator)
+	var tips : PackedStringArray = PackedStringArray()
+	var dec_tip : String = BG.format_decorator_summary(node.decorator)
+	if not dec_tip.is_empty():
+		tips.append(dec_tip)
+	if not _validation_message.is_empty():
+		tips.append(_validation_message)
+	if _is_unreachable:
+		tips.append("Unreachable from any entry point")
+	tooltip_text = "\n".join(tips)
 	queue_redraw()
 	if graph_edit != null and not node.conditions.is_empty():
 		graph_edit.queue_condition_labels_redraw()
 
+## Updates this node's live validation status (0 = ok, 1 = warning, 2 = error) and reachability flag.
+func apply_validation(severity: int, message: String, unreachable: bool) -> void:
+	if _validation_severity == severity and _validation_message == message and _is_unreachable == unreachable:
+		return
+	_validation_severity = severity
+	_validation_message = message
+	_is_unreachable = unreachable
+	refresh_debug_visual()
+
 func _draw() -> void:
-	BehaviorGraphLayout.draw_node_badges(self, node)
+	BehaviorGraphLayout.draw_node_badges(self, node, 5.5, _validation_severity)
 
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
-		accept_event()
-		if graph_edit:
-			graph_edit.show_node_context_menu(self)
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_RIGHT:
+			accept_event()
+			if graph_edit:
+				graph_edit.show_node_context_menu(self)
+		elif event.button_index == MOUSE_BUTTON_LEFT and event.double_click and graph_edit != null and node != null:
+			var sub : Variant = node.get(&"subgraph")
+			if sub is BehaviorGraph and (sub as BehaviorGraph).resource_path != "":
+				accept_event()
+				graph_edit.open_subgraph_requested.emit((sub as BehaviorGraph).resource_path)
 
 func is_multi_output_port(left: bool) -> bool:
 	return not left and node != null and node.allows_multiple_outputs and node.conditions.is_empty()

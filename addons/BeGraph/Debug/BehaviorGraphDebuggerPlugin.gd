@@ -103,7 +103,7 @@ func _on_properties_message(s: Dictionary, agent_path: String, deltas: Array) ->
 func _on_blackboard_message(s: Dictionary, agent_path: String, deltas: Array) -> void:
 	var blackboard : Dictionary = s["blackboard"].get(agent_path, {})
 	for entry in deltas:
-		blackboard[entry[0]] = [entry[1], entry[2]]
+		blackboard[entry[0]] = [entry[1], entry[2], entry[3] if entry.size() > 3 else ""]
 	s["blackboard"][agent_path] = blackboard
 
 	if s["current_agent"] == agent_path:

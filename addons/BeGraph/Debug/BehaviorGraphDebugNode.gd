@@ -36,8 +36,10 @@ var _allows_multiple_outputs: bool = false
 var _has_conditions: bool = false
 var category: String = ""
 var condition_count: int = 0
+var condition_texts: PackedStringArray = PackedStringArray()
 var idle_color: Color = Color(0.5, 0.5, 0.5)
 var _step_dots: Array[ColorRect] = []
+var _condition_slots: Array[Control] = []
 
 func _ready() -> void:
 	properties_toggle = Button.new()
@@ -91,19 +93,24 @@ func setup(info: Dictionary) -> void:
 	var conditions: Array = info.get("conditions", [])
 	category = String(info.get("category", ""))
 	condition_count = conditions.size()
+	condition_texts.clear()
+	_condition_slots.clear()
 	_allows_multiple_outputs = bool(info.get("allows_multiple_outputs", false))
 	_has_conditions = not conditions.is_empty()
 	set_slot_enabled_right(0, info.get("output", false) and conditions.is_empty())
 
-	# Conditions must be added directly after row 1 (status_row) - pull properties_container
+	# Conditions must be added directly after row 1 (status_row) - pull properties_tree
 	# out first so it doesn't shift their slot indices, then re-append it last.
+	var slot_h : float = _condition_slot_height()
 	remove_child(properties_tree)
 	for cond_text in conditions:
-		var cond_label := Label.new()
-		cond_label.text = String(cond_text)
-		cond_label.clip_text = true
-		add_child(cond_label)
+		condition_texts.append(String(cond_text))
+		var slot := Control.new()
+		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slot.custom_minimum_size = Vector2(0.0, slot_h)
+		add_child(slot)
 		set_slot_enabled_right(get_child_count() - 1, true)
+		_condition_slots.append(slot)
 	add_child(properties_tree)
 
 	var properties: Array = info.get("behavior_properties", [])
@@ -111,6 +118,20 @@ func setup(info: Dictionary) -> void:
 	_build_properties(properties)
 	if bool(info.get("is_sequence_block", false)):
 		_build_sequence_steps(info.get("steps", []))
+
+func _condition_slot_height() -> float:
+	var parent_graph := get_parent() as BehaviorGraphDebugGraph
+	var ori : int = parent_graph.get_orientation() if parent_graph != null else BehaviorGraphLayout.get_orientation()
+	return 20.0 if ori == BehaviorGraphLayout.Orientation.HORIZONTAL else 0.0
+
+func refresh_condition_slot_heights() -> void:
+	if _condition_slots.is_empty():
+		return
+	var slot_h : float = _condition_slot_height()
+	for slot in _condition_slots:
+		if is_instance_valid(slot):
+			slot.custom_minimum_size.y = slot_h
+	reset_size.call_deferred()
 
 func _build_sequence_steps(steps_info: Array) -> void:
 	_step_dots.clear()

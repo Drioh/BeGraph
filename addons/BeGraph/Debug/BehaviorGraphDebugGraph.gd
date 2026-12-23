@@ -38,27 +38,39 @@ var _connections_style : int = BehaviorGraphLayout.ConnectionsStyle.SMOOTH
 var _orientation : int = BehaviorGraphLayout.Orientation.VERTICAL
 ## Cached focus hotkey resolved from [constant BehaviorGraphLayout.FOCUS_GRAPH_KEY_SETTING].
 var _focus_key : Key = KEY_F
+var _label_overlay : Control = null
 
 func _ready() -> void:
 	# Structural editing signals (connection_request, disconnection_request, popup_request,
 	# delete_nodes_request...) are intentionally never connected: GraphEdit doesn't apply any
 	# of those changes on its own, so leaving them unconnected is what keeps this view read-only.
 	right_disconnects = false
+	_label_overlay = BehaviorGraphLayout.create_label_overlay(self, _on_draw_condition_labels)
+	scroll_offset_changed.connect(_queue_labels_redraw.unbind(1))
+	resized.connect(_queue_labels_redraw)
 	_apply_graph_settings()
-	if not ProjectSettings.settings_changed.is_connected(_on_project_settings_changed):
-		ProjectSettings.settings_changed.connect(_on_project_settings_changed)
+	BG.set_signal(ProjectSettings.settings_changed, _on_project_settings_changed, true)
 
 func _exit_tree() -> void:
-	if ProjectSettings.settings_changed.is_connected(_on_project_settings_changed):
-		ProjectSettings.settings_changed.disconnect(_on_project_settings_changed)
+	BG.set_signal(ProjectSettings.settings_changed, _on_project_settings_changed, false)
 
 func get_orientation() -> int:
 	return _orientation
+
+func _queue_labels_redraw() -> void:
+	if _label_overlay != null:
+		_label_overlay.queue_redraw()
+
+func _on_draw_condition_labels() -> void:
+	BehaviorGraphLayout.draw_condition_labels(_label_overlay, self, _connections_style, _orientation, _node_state, FADE_DURATION)
 
 func _apply_graph_settings() -> void:
 	BehaviorGraphLayout.apply_grid_style(self)
 	_connections_style = BehaviorGraphLayout.get_connections_style()
 	_orientation = BehaviorGraphLayout.get_orientation()
+	for gn : BehaviorGraphDebugNode in _debug_nodes.values():
+		if is_instance_valid(gn):
+			gn.refresh_condition_slot_heights()
 	_focus_key = BG.resolve_keycode_setting(BehaviorGraphLayout.FOCUS_GRAPH_KEY_SETTING, "F", KEY_F)
 	BehaviorGraphLayout.redraw_graph(self)
 
@@ -71,7 +83,7 @@ func _on_project_settings_changed() -> void:
 func focus_selection() -> void:
 	BehaviorGraphLayout.focus_selection(self)
 
-func _input(event: InputEvent) -> void:
+func _shortcut_input(event: InputEvent) -> void:
 	if _debug_nodes.is_empty():
 		return
 	var key_event := BehaviorGraphLayout.get_graph_key_event(self, event)
@@ -82,6 +94,7 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _get_connection_line(from_position: Vector2, to_position: Vector2) -> PackedVector2Array:
+	_queue_labels_redraw()
 	return BehaviorGraphLayout.build_connection_line(self, from_position, to_position, _connections_style, _orientation)
 
 ## Same-process mode: loads a live [param graph], polling its nodes' [member BehaviorNode.last_status]/[member BehaviorNode.last_tick_time]/behavior properties every frame. Pass [code]null[/code] to clear.
@@ -153,12 +166,16 @@ func _process(_delta: float) -> void:
 				_last_live_prop_tick[key] = n.last_tick_time
 				gn.update_property_values(n.serialize_properties())
 	
+	var any_updated : bool = false
 	for key : StringName in _node_state:
 		var state : Dictionary = _node_state[key]
 		if bool(state.get("settled", false)):
 			continue
 		if _debug_nodes.has(key):
 			_update_status_visual(key, state)
+			any_updated = true
+	if any_updated:
+		_queue_labels_redraw()
 
 #region Building
 
@@ -189,6 +206,8 @@ func _add_debug_node_from_info(info: Dictionary) -> void:
 	gn.update_status_text("idle")
 	gn.status_label.modulate.a = 0.4
 	_debug_nodes[key] = gn
+	if _label_overlay != null:
+		move_child(_label_overlay, -1)
 
 ## Instantiates a read-only visual [GraphFrame] for [param info] and attaches enclosed nodes.
 func _add_debug_frame_from_info(info: Dictionary) -> void:

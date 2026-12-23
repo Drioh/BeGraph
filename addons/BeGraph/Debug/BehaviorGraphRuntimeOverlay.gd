@@ -152,11 +152,12 @@ func _select_agent(agent: BehaviorAgent) -> void:
 	graph.blackboard_value_changed.connect(_on_bb_value_changed)
 	for variable : BlackboardVariable in graph.blackboard:
 		if variable != null:
-			BG.upsert_blackboard_row(blackboard_tree, _blackboard_rows, String(variable.name), typeof(variable.value), variable.value)
+			BG.upsert_blackboard_row(blackboard_tree, _blackboard_rows, String(variable.name), typeof(variable.value), variable.value, null, BG.format_share_scope_tag(variable))
 	_refresh_running_label(graph)
 
 func _on_bb_value_changed(key: StringName, value: Variant) -> void:
-	BG.upsert_blackboard_row(blackboard_tree, _blackboard_rows, String(key), typeof(value), value)
+	var v : BlackboardVariable = _observed_graph.get_blackboard_property(key) if _observed_graph != null else null
+	BG.upsert_blackboard_row(blackboard_tree, _blackboard_rows, String(key), typeof(value), value, null, BG.format_share_scope_tag(v))
 
 func _refresh_running_only() -> void:
 	if not root_panel.visible or _observed_graph == null:
