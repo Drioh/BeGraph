@@ -301,6 +301,119 @@ func _invoke_on_node(target: BehaviorNode, method: StringName, args: Array) -> v
 	if target != null and is_instance_valid(target):
 		target.callv(method, args)
 
+func _do_apply_blackboard_changes(bb_snapshot: Variant, bindings: Array) -> void:
+	if current_graph != null and bb_snapshot is Array:
+		var next_bb : Array[BlackboardVariable] = []
+		next_bb.assign(bb_snapshot)
+		current_graph.blackboard = next_bb
+	for entry in bindings:
+		var bn := entry[0] as BehaviorNode
+		if bn != null and is_instance_valid(bn):
+			bn.set_node_property_blackboard_key(entry[1], entry[2])
+
+func _expand_target_nodes(raw_targets: Array[BehaviorNode], include_sequence_steps: bool = true) -> Array[BehaviorNode]:
+	var out : Array[BehaviorNode] = []
+	for bn in raw_targets:
+		if bn == null:
+			continue
+		if bn is BehaviorSequenceBlock and include_sequence_steps:
+			for step in (bn as BehaviorSequenceBlock).steps:
+				if step != null and not out.has(step):
+					out.append(step)
+		elif not out.has(bn):
+			out.append(bn)
+	return out
+
+## Links unbound properties of [param targets] to matching Blackboard variables (optionally creating missing ones).
+## Returns [code]true[/code] if at least one binding or Blackboard variable changed.
+func auto_link_nodes(targets: Array[BehaviorNode], create_missing: bool = false, only_property: StringName = &"", record_undo: bool = true, include_sequence_steps: bool = true, use_current_value: bool = false) -> bool:
+	if current_graph == null:
+		return false
+	var nodes : Array[BehaviorNode] = _expand_target_nodes(targets, include_sequence_steps and only_property == &"")
+	if nodes.is_empty():
+		return false
+
+	var before_bb : Array = current_graph.blackboard.duplicate()
+	var after_bb : Array = current_graph.blackboard.duplicate()
+	var bb_by_name : Dictionary = {}
+	for v in after_bb:
+		if v != null:
+			bb_by_name[v.name] = v
+
+	var do_bindings : Array = []
+	var undo_bindings : Array = []
+	var bb_changed : bool = false
+
+	for bn in nodes:
+		var cond_prop : StringName = bn.get_condition_source_property()
+		for p in bn.get_behavior_property_list():
+			var prop_name := StringName(p["name"])
+			if only_property != &"" and prop_name != only_property:
+				continue
+			if only_property == &"" and prop_name == cond_prop:
+				continue
+			var prev_key : StringName = bn.get_blackboard_key(prop_name)
+			if prev_key != &"":
+				continue
+			var prop_type : int = int(p["type"])
+			var existing : BlackboardVariable = bb_by_name.get(prop_name, null) as BlackboardVariable
+			if existing != null:
+				if not BG.is_type_compatible(typeof(existing.value), prop_type):
+					continue
+			elif create_missing:
+				existing = BlackboardVariable.new()
+				existing.name = prop_name
+				var cur_val : Variant = bn.get(prop_name) if use_current_value else null
+				if use_current_value and (cur_val != null or prop_type == TYPE_OBJECT or prop_type == TYPE_NIL):
+					existing.value = cur_val.duplicate(true) if (cur_val is Array or cur_val is Dictionary) else cur_val
+				else:
+					existing.value = BG.default_value_for_type(prop_type)
+				after_bb.append(existing)
+				bb_by_name[prop_name] = existing
+				bb_changed = true
+			else:
+				continue
+			do_bindings.append([bn, prop_name, existing.name])
+			undo_bindings.append([bn, prop_name, prev_key])
+
+	if do_bindings.is_empty() and not bb_changed:
+		return false
+
+	var do_bb : Variant = after_bb if bb_changed else null
+	var undo_bb : Variant = before_bb if bb_changed else null
+	_do_apply_blackboard_changes(do_bb, do_bindings)
+	if record_undo:
+		var verb : String = "Add & Auto-link" if create_missing else "Auto-link"
+		var label : String = "%s %s" % [verb, only_property] if only_property != &"" else "%s Variables" % verb
+		_commit_undo(
+			label,
+			[[&"_do_apply_blackboard_changes", do_bb, do_bindings]],
+			[[&"_do_apply_blackboard_changes", undo_bb, undo_bindings]]
+		)
+	return true
+
+## Unbinds every inline blackboard-linked property on [param targets] as a single undoable action.
+func clear_node_variable_links(targets: Array[BehaviorNode], include_sequence_steps: bool = true) -> void:
+	if current_graph == null:
+		return
+	var do_bindings : Array = []
+	var undo_bindings : Array = []
+	for bn in _expand_target_nodes(targets, include_sequence_steps):
+		for prop_name : StringName in bn._blackboard_bindings.keys():
+			var prev_key : StringName = bn._blackboard_bindings[prop_name]
+			if prev_key == &"":
+				continue
+			do_bindings.append([bn, prop_name, &""])
+			undo_bindings.append([bn, prop_name, prev_key])
+	if do_bindings.is_empty():
+		return
+	_do_apply_blackboard_changes(null, do_bindings)
+	_commit_undo(
+		"Clear Variable Links",
+		[[&"_do_apply_blackboard_changes", null, do_bindings]],
+		[[&"_do_apply_blackboard_changes", null, undo_bindings]]
+	)
+
 func _register_undo_step(is_do: bool, step: Array) -> void:
 	var m : StringName = step[0]
 	var reg : Callable = undo_redo.add_do_method if is_do else undo_redo.add_undo_method

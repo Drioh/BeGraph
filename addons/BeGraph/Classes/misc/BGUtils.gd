@@ -68,6 +68,10 @@ static func clean_key(key:String)->StringName:
 static func is_type_compatible(source_type: int, target_type: int) -> bool:
 	return source_type == target_type or source_type == TYPE_NIL or target_type == TYPE_NIL or source_type in CONVERSION_DICT.get(target_type, [])
 
+## Returns the standard constructor default value for [param type] ([code]null[/code] for [constant TYPE_NIL] and [constant TYPE_OBJECT]).
+static func default_value_for_type(type: int) -> Variant:
+	return null if type == TYPE_NIL or type == TYPE_OBJECT else type_convert(null, type)
+
 ## Removes and frees every child of [param parent].
 static func clear_children(parent: Node) -> void:
 	for child in parent.get_children():
@@ -82,16 +86,25 @@ static func set_signal(sig: Signal, cb: Callable, enable: bool, flags: int = 0) 
 	elif sig.is_connected(cb):
 		sig.disconnect(cb)
 
-## Reads a key name from [ProjectSettings] at [param setting_path] and converts it to a [enum Key], falling back to [param fallback] with a warning if invalid.
+## Reads a key name (optionally prefixed with Ctrl+/Alt+/Shift+/Meta+) from [ProjectSettings] at [param setting_path] and converts it to a [enum Key] bitmask, falling back to [param fallback] with a warning if invalid.
 static func resolve_keycode_setting(setting_path: String, default_name: String, fallback: Key) -> Key:
-	var key_name : String = String(ProjectSettings.get_setting(setting_path, default_name)).strip_edges()
-	if key_name.is_empty():
+	var raw : String = String(ProjectSettings.get_setting(setting_path, default_name)).strip_edges()
+	if raw.is_empty():
 		return fallback
-	var code := OS.find_keycode_from_string(key_name)
+	var mask : int = 0
+	var parts : PackedStringArray = raw.split("+", false)
+	var key_part : String = parts[-1].strip_edges() if not parts.is_empty() else ""
+	for i in range(parts.size() - 1):
+		match parts[i].strip_edges().to_lower():
+			"ctrl", "control": mask |= KEY_MASK_CTRL
+			"alt": mask |= KEY_MASK_ALT
+			"shift": mask |= KEY_MASK_SHIFT
+			"meta", "cmd", "command": mask |= KEY_MASK_META
+	var code : Key = OS.find_keycode_from_string(key_part)
 	if code == KEY_NONE:
-		push_warning("BeGraph: \"%s\" is not a valid key name for %s; using %s." % [key_name, setting_path, default_name])
+		push_warning("BeGraph: \"%s\" is not a valid key name for %s; using %s." % [raw, setting_path, default_name])
 		return fallback
-	return code
+	return (code | mask) as Key
 
 ## Configures a two-column [Tree] and optionally wires a show/hide [Button] to its container [Control].
 static func setup_blackboard_panel(tree: Tree, toggle: Button = null, panel: Control = null, key_title: String = "Name") -> void:

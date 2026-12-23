@@ -6,16 +6,25 @@ extends PanelContainer
 ## Property usage flags used when instantiating the inline [EditorProperty].
 const EDITOR_USAGES = PROPERTY_USAGE_SCRIPT_VARIABLE | PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_STORAGE
 const INLINE_WIDTH_BY_TYPE : Dictionary[int, float] = {
-	TYPE_BOOL: 32.0, TYPE_INT: 72.0, TYPE_FLOAT: 78.0,
+	TYPE_BOOL: 32.0, TYPE_INT: 72.0, TYPE_FLOAT: 82.0,
 	TYPE_STRING: 120.0, TYPE_STRING_NAME: 120.0, TYPE_NODE_PATH: 140.0,
-	TYPE_COLOR: 56.0, TYPE_VECTOR2: 145.0, TYPE_VECTOR2I: 145.0,
-	TYPE_VECTOR3: 195.0, TYPE_VECTOR3I: 195.0, TYPE_OBJECT: 140.0,
+	TYPE_COLOR: 56.0, TYPE_VECTOR2: 175.0, TYPE_VECTOR2I: 145.0,
+	TYPE_VECTOR3: 245.0, TYPE_VECTOR3I: 195.0, TYPE_VECTOR4: 300.0,
+	TYPE_VECTOR4I: 245.0, TYPE_OBJECT: 140.0,
+}
+const _AXIS_SUFFIXES : Dictionary[int, Array] = {
+	TYPE_VECTOR2I: ["x", "y"],
+	TYPE_VECTOR3I: ["x", "y", "z"],
+	TYPE_VECTOR4I: ["x", "y", "z", "w"],
+	TYPE_RECT2I: ["x", "y", "w", "h"],
+	TYPE_VECTOR2: ["f | x", "f | y"],
+	TYPE_VECTOR3: ["f | x", "f | y", "f | z"],
+	TYPE_VECTOR4: ["f | x", "f | y", "f | z", "f | w"],
+	TYPE_RECT2: ["f | x", "f | y", "f | w", "f | h"],
 }
 
-## Container holding, in order: the blackboard-link/unlink UI and the inline [EditorProperty] (or blackboard reference label).
+## Container holding, in order: the inline [EditorProperty] (or blackboard reference label) and the blackboard-link/unlink buttons.
 @onready var h_box_container: HBoxContainer = %HBoxContainer
-## Icon representing the variable's [enum Variant.Type].
-@onready var type_icon: TextureRect = %TypeIcon
 ## The [EditorProperty] instantiated for this variable's value, used when the variable is not bound to a blackboard entry.
 var var_property_editor: EditorProperty
 var _complex_button: Button = null
@@ -33,11 +42,8 @@ var inline_mode: bool = false
 ## Root popup shown by [member bb_link_button], containing the available blackboard variables compatible with [member type].
 @onready var popup :PopupMenu= bb_link_button.get_popup()
 
-## The [enum Variant.Type] of the variable being edited. Setting it also refreshes [member type_icon].
-@onready var type : int:
-	set(value):
-		type=value
-		type_icon.texture=EditorInterface.get_editor_theme().get_icon(type_string(value),"EditorIcons")
+## The [enum Variant.Type] of the variable being edited.
+var type : int = TYPE_NIL
 ## The name of the [BehaviorNode] property this control edits.
 @onready var key : StringName = &""
 ## The [BehaviorNode] resource that owns the variable being edited.
@@ -152,6 +158,11 @@ func refresh_editor(property: Dictionary) -> void:
 
 	type = property["type"]
 	key = property["name"]
+	var type_label : String = type_string(type)
+	var type_tip : String = "%s (%s)" % [key, type_label]
+	tooltip_text = type_tip
+	bb_link_button.tooltip_text = "Link '%s' (%s) to Blackboard" % [key, type_label]
+	bb_unlink_button.tooltip_text = "Unlink '%s' from Blackboard" % key
 	
 	var hint : int = int(property["hint"])
 	var hint_string : String = String(property["hint_string"])
@@ -179,14 +190,14 @@ func refresh_editor(property: Dictionary) -> void:
 		_complex_button = Button.new()
 		_complex_button.flat = true
 		_complex_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		_complex_button.tooltip_text = "Edit in Info Panel"
+		_complex_button.tooltip_text = "%s — Edit in Info Panel" % type_tip
 		_complex_button.pressed.connect(func():
 			if graph_edit != null:
 				graph_edit.selected_node_changed.emit(node)
 				graph_edit.inspect_node_requested.emit(node)
 		)
 		h_box_container.add_child(_complex_button)
-		h_box_container.move_child(_complex_button, 1)
+		h_box_container.move_child(_complex_button, 0)
 		_update_complex_button_text()
 		return
 
@@ -208,7 +219,7 @@ func refresh_editor(property: Dictionary) -> void:
 	editor.selectable = false
 	
 	h_box_container.add_child(editor)
-	h_box_container.move_child(editor, 1)
+	h_box_container.move_child(editor, 0)
 
 	var_property_editor = editor
 	if inline_mode:
@@ -218,6 +229,31 @@ func refresh_editor(property: Dictionary) -> void:
 	
 	editor.property_changed.connect(_on_property_changed,CONNECT_DEFERRED)
 	editor.update_property()
+	_decorate_property_editor(editor, type, type_tip)
+
+func _decorate_property_editor(editor: EditorProperty, prop_type: int, type_tip: String) -> void:
+	editor.tooltip_text = type_tip
+	if prop_type == TYPE_STRING or prop_type == TYPE_STRING_NAME or prop_type == TYPE_NODE_PATH:
+		for child in editor.find_children("*", "LineEdit", true, false):
+			(child as LineEdit).placeholder_text = type_string(prop_type)
+	elif prop_type == TYPE_INT or prop_type == TYPE_FLOAT or _AXIS_SUFFIXES.has(prop_type):
+		var spins : Array[Node] = editor.find_children("*", "EditorSpinSlider", true, false)
+		var suffixes : Array = _AXIS_SUFFIXES.get(prop_type, [])
+		for i in spins.size():
+			var spin := spins[i] as EditorSpinSlider
+			if spin == null:
+				continue
+			spin.label = ""
+			if prop_type == TYPE_INT:
+				spin.suffix = ""
+			elif prop_type == TYPE_FLOAT:
+				spin.suffix = "f"
+			elif i < suffixes.size():
+				spin.suffix = String(suffixes[i])
+	for child in editor.find_children("*", "Control", true, false):
+		var ctrl := child as Control
+		if ctrl != null and ctrl.tooltip_text.is_empty():
+			ctrl.tooltip_text = type_tip
 
 static func _is_complex_type(t: int) -> bool:
 	return t == TYPE_ARRAY or t == TYPE_DICTIONARY or (t >= TYPE_PACKED_BYTE_ARRAY and t <= TYPE_PACKED_VECTOR4_ARRAY)
@@ -310,6 +346,7 @@ func sync_blackboard_keys(k : StringName = &"",bb_key : StringName = &""):
 
 	linked = true
 	bb_reference.text = String(bb_key)
+	bb_reference.tooltip_text = "%s (%s)" % [bb_key, type_string(type)]
 	var graph : BehaviorGraph = node.get_graph()
 	if graph != null:
 		linked_property = graph.get_blackboard_property(bb_key)
