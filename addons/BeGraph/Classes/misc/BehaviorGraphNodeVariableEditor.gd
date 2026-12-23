@@ -351,26 +351,49 @@ func sync_blackboard_keys(k : StringName = &"",bb_key : StringName = &""):
 	if graph != null:
 		linked_property = graph.get_blackboard_property(bb_key)
 
-## Callback for [signal MenuButton.about_to_popup] on [member bb_link_button]. Repopulates [member popup] with every variable from the owning graph's blackboard whose type is compatible with [member type] (per [constant CONVERSION_DICT]), each with its type icon; shows a disabled placeholder item if none is compatible.
+## Callback for [signal MenuButton.about_to_popup] on [member bb_link_button]. Repopulates [member popup] with a mutually exclusive quick action (create / auto-link / incompatible warning) followed by every type-compatible variable from the graph's blackboard.
 func _populate_popup() -> void:
 	popup.clear()
 	var graph : BehaviorGraph = node.get_graph()
 	if graph == null:
 		return
 	var theme := EditorInterface.get_editor_theme()
+	var exact : BlackboardVariable = graph.get_blackboard_property(key)
+	if exact == null:
+		popup.add_item("Create variable in blackboard")
+		popup.set_item_icon(-1, theme.get_icon("Add", "EditorIcons"))
+		popup.set_item_metadata(-1, &"__create__")
+		popup.set_item_tooltip(-1, "Click: creates '%s' (%s) with default constructor value and links it.\nShift+Click: promotes current field value to Blackboard and links it." % [key, type_string(type)])
+	elif BG.is_type_compatible(typeof(exact.value), type):
+		popup.add_item("Auto-link variable")
+		popup.set_item_icon(-1, bb_link_button.icon)
+		popup.set_item_metadata(-1, &"__autolink__")
+		popup.set_item_tooltip(-1, "Links directly to Blackboard variable '%s'." % key)
+	else:
+		popup.add_item("Blackboard '%s' has incompatible type (%s)" % [key, type_string(typeof(exact.value))])
+		popup.set_item_disabled(-1, true)
+
+	var added_sep : bool = false
 	for blackboard_property in graph.blackboard:
+		if blackboard_property == null:
+			continue
 		var t: int = typeof(blackboard_property.value)
 		if not BG.is_type_compatible(t, type):
 			continue
+		if not added_sep:
+			popup.add_separator()
+			added_sep = true
 		popup.add_item(blackboard_property.name)
 		popup.set_item_icon(-1, theme.get_icon(type_string(t), "EditorIcons"))
 
-	if popup.item_count == 0:
-		popup.add_item("no properties to pick from blackboard")
-		popup.set_item_disabled(-1,true)
-
-## Callback fired when an item is selected from [member popup]. Switches the display to the blackboard reference label, binds [member node]'s property to the selected key via [method BehaviorNode.set_node_property_blackboard_key], and stores the matching [BlackboardVariable] in [member linked_property].
+## Callback fired when an item is selected from [member popup]. Handles quick create/auto-link actions via [method BehaviorGraphEdit.auto_link_nodes] or binds [member node]'s property to the chosen blackboard key.
 func _on_popup_index_pressed(index : int) -> void:
+	var meta : Variant = popup.get_item_metadata(index)
+	if meta == &"__create__" or meta == &"__autolink__":
+		if graph_edit != null:
+			var targets : Array[BehaviorNode] = [node]
+			graph_edit.auto_link_nodes(targets, meta == &"__create__", key, true, false, meta == &"__create__" and Input.is_key_pressed(KEY_SHIFT))
+		return
 	var new_key := StringName(popup.get_item_text(index))
 	var before_key : StringName = node.get_blackboard_key(key)
 	node.set_node_property_blackboard_key(key, new_key)
