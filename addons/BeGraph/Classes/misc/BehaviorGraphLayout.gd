@@ -18,6 +18,10 @@ const CREATE_PUSH_WARNING_KEY_SETTING := "BeGraph/hotkeys/create_push_warning_ke
 const TOGGLE_FRAME_KEY_SETTING := "BeGraph/hotkeys/toggle_frame_key"
 const TOGGLE_INFO_PANEL_KEY_SETTING := "BeGraph/hotkeys/toggle_info_panel_key"
 const AUTO_LAYOUT_KEY_SETTING := "BeGraph/hotkeys/auto_layout_key"
+const OPEN_NODE_MENU_KEY_SETTING := "BeGraph/hotkeys/open_node_menu_key"
+const AUTO_LINK_VARIABLES_KEY_SETTING := "BeGraph/hotkeys/auto_link_variables_key"
+const ADD_AND_AUTO_LINK_VARIABLES_KEY_SETTING := "BeGraph/hotkeys/add_and_auto_link_variables_key"
+const CLEAR_VARIABLE_LINKS_KEY_SETTING := "BeGraph/hotkeys/clear_variable_links_key"
 
 enum GridStyle { NO_GRID, LINES, DOTS }
 enum ConnectionsStyle { SMOOTH, SHARP }
@@ -554,8 +558,8 @@ static func draw_wire_highlight(overlay: Control, wire_info: Dictionary) -> void
 	if pts.size() >= 2:
 		overlay.draw_polyline(pts, Color(0.45, 0.85, 1.0, 0.9), 4.0, true)
 
-## Computes an orientation-aware layered BFS layout map ({node_name -> Vector2}) for all visible [BehaviorGraphNodeBase] children in [param graph_edit].
-static func compute_auto_layout(graph_edit: GraphEdit, orientation: int, gap_main: float = 90.0, gap_cross: float = 50.0) -> Dictionary:
+## Computes an orientation-aware layered BFS layout map ({node_name -> Vector2}) for visible [BehaviorGraphNodeBase] children in [param graph_edit] (optionally restricted to [param only_nodes]).
+static func compute_auto_layout(graph_edit: GraphEdit, orientation: int, gap_main: float = 90.0, gap_cross: float = 50.0, only_nodes: Array[StringName] = []) -> Dictionary:
 	var gns : Dictionary[StringName, GraphNode] = {}
 	var in_deg : Dictionary[StringName, int] = {}
 	var adj : Dictionary[StringName, Array] = {}
@@ -564,6 +568,8 @@ static func compute_auto_layout(graph_edit: GraphEdit, orientation: int, gap_mai
 		if gn == null or not gn.visible:
 			continue
 		var n := StringName(gn.name)
+		if not only_nodes.is_empty() and not only_nodes.has(n):
+			continue
 		gns[n] = gn
 		in_deg[n] = 0
 		adj[n] = []
@@ -614,9 +620,20 @@ static func compute_auto_layout(graph_edit: GraphEdit, orientation: int, gap_mai
 		(layers[d] as Array).append(n)
 
 	var horiz : bool = orientation == Orientation.HORIZONTAL
-	var origin : Vector2 = gns[queue[0]].position_offset
+	var root_layer : Array = layers.get(0, [queue[0]])
+	var min_main : float = INF
+	var min_cross : float = INF
+	var max_cross : float = -INF
+	for n : StringName in root_layer:
+		var p : Vector2 = gns[n].position_offset
+		var s : Vector2 = gns[n].size
+		min_main = minf(min_main, p.x if horiz else p.y)
+		var c0 : float = p.y if horiz else p.x
+		min_cross = minf(min_cross, c0)
+		max_cross = maxf(max_cross, c0 + (s.y if horiz else s.x))
+	var anchor_cross : float = (min_cross + max_cross) * 0.5
 	var result : Dictionary = {}
-	var cursor_main : float = origin.x if horiz else origin.y
+	var cursor_main : float = min_main
 	for d in range(max_layer + 1):
 		if not layers.has(d):
 			continue
@@ -633,7 +650,7 @@ static func compute_auto_layout(graph_edit: GraphEdit, orientation: int, gap_mai
 			total_cross += (sz.y if horiz else sz.x)
 			max_main = maxf(max_main, sz.x if horiz else sz.y)
 		total_cross += gap_cross * maxi(0, layer.size() - 1)
-		var cursor_cross : float = (origin.y if horiz else origin.x) - total_cross * 0.5
+		var cursor_cross : float = anchor_cross - total_cross * 0.5
 		for n : StringName in layer:
 			var sz : Vector2 = gns[n].size
 			result[n] = Vector2(cursor_main, cursor_cross) if horiz else Vector2(cursor_cross, cursor_main)

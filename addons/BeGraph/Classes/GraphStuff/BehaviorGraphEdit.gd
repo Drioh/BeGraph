@@ -64,6 +64,10 @@ var _breakpoint_key: Key = KEY_B
 var _toggle_frame_key: Key = KEY_G
 var _toggle_info_key: Key = KEY_I
 var _auto_layout_key: Key = KEY_L
+var _open_menu_key: Key = KEY_SPACE
+var _auto_link_key: Key = (KEY_MASK_ALT | KEY_K) as Key
+var _add_auto_link_key: Key = (KEY_MASK_ALT | KEY_MASK_SHIFT | KEY_K) as Key
+var _clear_links_key: Key = (KEY_MASK_ALT | KEY_U) as Key
 var _quick_create_hotkeys: Dictionary[Key, String] = {}
 ## Lightweight viewport overlay drawing condition pills on wires and unconnected condition ports.
 var _label_overlay: Control = null
@@ -166,6 +170,10 @@ func _apply_graph_settings() -> void:
 	_toggle_frame_key = BG.resolve_keycode_setting(BehaviorGraphLayout.TOGGLE_FRAME_KEY_SETTING, "G", KEY_G)
 	_toggle_info_key = BG.resolve_keycode_setting(BehaviorGraphLayout.TOGGLE_INFO_PANEL_KEY_SETTING, "I", KEY_I)
 	_auto_layout_key = BG.resolve_keycode_setting(BehaviorGraphLayout.AUTO_LAYOUT_KEY_SETTING, "L", KEY_L)
+	_open_menu_key = BG.resolve_keycode_setting(BehaviorGraphLayout.OPEN_NODE_MENU_KEY_SETTING, "Space", KEY_SPACE)
+	_auto_link_key = BG.resolve_keycode_setting(BehaviorGraphLayout.AUTO_LINK_VARIABLES_KEY_SETTING, "Alt+K", (KEY_MASK_ALT | KEY_K) as Key)
+	_add_auto_link_key = BG.resolve_keycode_setting(BehaviorGraphLayout.ADD_AND_AUTO_LINK_VARIABLES_KEY_SETTING, "Alt+Shift+K", (KEY_MASK_ALT | KEY_MASK_SHIFT | KEY_K) as Key)
+	_clear_links_key = BG.resolve_keycode_setting(BehaviorGraphLayout.CLEAR_VARIABLE_LINKS_KEY_SETTING, "Alt+U", (KEY_MASK_ALT | KEY_U) as Key)
 	_quick_create_hotkeys.clear()
 	for entry in QUICK_CREATE_HOTKEYS:
 		var k : Key = BG.resolve_keycode_setting(entry[0], entry[1], entry[2])
@@ -192,8 +200,20 @@ func _shortcut_input(event: InputEvent) -> void:
 	if key_event == null:
 		return
 
+	var combo : Key = key_event.get_keycode_with_modifiers()
 	var handled : bool = true
-	if not key_event.ctrl_pressed and not key_event.alt_pressed and not key_event.shift_pressed:
+	if combo == _open_menu_key:
+		var mouse_pos : Vector2 = get_local_mouse_position()
+		_last_popup_local_pos = mouse_pos if Rect2(Vector2.ZERO, size).has_point(mouse_pos) else size * 0.5
+		_pending_connection_from = {}
+		_show_node_creation_popup()
+	elif combo == _auto_link_key:
+		auto_link_nodes(_get_shortcut_target_nodes(), false)
+	elif combo == _add_auto_link_key:
+		auto_link_nodes(_get_shortcut_target_nodes(), true)
+	elif combo == _clear_links_key:
+		clear_node_variable_links(_get_shortcut_target_nodes())
+	elif not key_event.ctrl_pressed and not key_event.alt_pressed and not key_event.shift_pressed:
 		if key_event.keycode == _focus_key:
 			BehaviorGraphLayout.focus_selection(self)
 		elif key_event.keycode == _mute_key:
@@ -233,18 +253,23 @@ func _select_all() -> void:
 		if child is GraphElement:
 			(child as GraphElement).selected = true
 
-## Arranges all visible nodes into an orientation-aware layered tree layout as a single undoable action.
-func auto_layout_graph() -> void:
-	var target_pos : Dictionary = BehaviorGraphLayout.compute_auto_layout(self, _orientation)
+## Arranges visible nodes (all, or those in [param only_nodes]) into an orientation-aware layered tree layout as a single undoable action.
+func auto_layout_graph(only_nodes: Array[StringName] = []) -> void:
+	var target_pos : Dictionary = BehaviorGraphLayout.compute_auto_layout(self, _orientation, 90.0, 50.0, only_nodes)
 	if target_pos.is_empty():
 		return
 	var prev_pos : Dictionary = {}
+	var moved : bool = false
 	for n in target_pos:
 		var el := get_node_or_null(NodePath(n)) as GraphElement
 		if el != null:
 			prev_pos[n] = el.position_offset
+			if not (target_pos[n] as Vector2).is_equal_approx(el.position_offset):
+				moved = true
+	if not moved:
+		return
 	_apply_positions(target_pos)
-	_commit_undo("Auto Layout", [[&"_apply_positions", target_pos]], [[&"_apply_positions", prev_pos]])
+	_commit_undo("Auto Layout Frame" if not only_nodes.is_empty() else "Auto Layout", [[&"_apply_positions", target_pos]], [[&"_apply_positions", prev_pos]])
 
 ## Removes a single selected linear node while bridging its incoming connections directly to its outgoing connections (Alt+Delete).
 func bypass_delete_selected_node() -> void:
@@ -424,19 +449,17 @@ func _register_undo_step(is_do: bool, step: Array) -> void:
 		4: reg.call(self, m, step[1], step[2], step[3])
 		5: reg.call(self, m, step[1], step[2], step[3], step[4])
 
-## Group-toggles [param flag] ([code]&"mute"[/code] or [code]&"breakpoint"[/code]) on every eligible selected node:
-## if at least one selected node does not have it enabled, enables it on all of them; otherwise disables it on all.
+## Group-toggles [param flag] ([code]&"mute"[/code] or [code]&"breakpoint"[/code]) on every eligible selected node.
 func toggle_selected_nodes_debug_flag(flag: StringName) -> void:
+	_toggle_debug_flag_on_nodes(_get_shortcut_target_nodes(), flag)
+
+func _toggle_debug_flag_on_nodes(raw_targets: Array[BehaviorNode], flag: StringName) -> void:
 	var targets : Array[BehaviorNode] = []
-	if _selected_step != null and is_instance_valid(_selected_step):
-		if (flag == &"mute" and _selected_step.mutable) or (flag == &"breakpoint" and _selected_step.breakpointable):
-			targets.append(_selected_step)
-	else:
-		for gn in _get_selected_nodes():
-			if gn.node == null:
-				continue
-			if (flag == &"mute" and gn.node.mutable) or (flag == &"breakpoint" and gn.node.breakpointable):
-				targets.append(gn.node)
+	for bn in raw_targets:
+		if bn == null:
+			continue
+		if (flag == &"mute" and bn.mutable) or (flag == &"breakpoint" and bn.breakpointable):
+			targets.append(bn)
 	if targets.is_empty():
 		return
 	var enable : bool = false
@@ -446,6 +469,35 @@ func toggle_selected_nodes_debug_flag(flag: StringName) -> void:
 			enable = true
 			break
 	set_nodes_debug_flag(targets, flag, enable)
+
+func _get_frame_behavior_nodes(frame: BehaviorGraphFrame) -> Array[BehaviorNode]:
+	var out : Array[BehaviorNode] = []
+	if frame == null:
+		return out
+	for el_name in get_attached_nodes_of_frame(frame.name):
+		var gn := get_node_or_null(NodePath(el_name)) as BehaviorGraphNodeBase
+		if gn != null and gn.node != null and not out.has(gn.node):
+			out.append(gn.node)
+	return out
+
+## Resolves the active shortcut targets: selected step -> selected nodes -> nodes attached to selected frames.
+func _get_shortcut_target_nodes() -> Array[BehaviorNode]:
+	var out : Array[BehaviorNode] = []
+	if _selected_step != null and is_instance_valid(_selected_step):
+		out.append(_selected_step)
+		return out
+	for gn in _get_selected_nodes():
+		if gn.node != null and not out.has(gn.node):
+			out.append(gn.node)
+	if not out.is_empty():
+		return out
+	for child in get_children():
+		var frame := child as BehaviorGraphFrame
+		if frame != null and frame.selected:
+			for bn in _get_frame_behavior_nodes(frame):
+				if not out.has(bn):
+					out.append(bn)
+	return out
 
 ## Sets [param flag] ([code]&"mute"[/code] or [code]&"breakpoint"[/code]) to [param enabled] on [param nodes]
 ## as a single undoable action, enforcing mutual exclusion between Mute and Breakpoint.
@@ -880,14 +932,18 @@ func _complete_pending_connection(new_node: BehaviorGraphNodeBase) -> void:
 #endregion
 
 #region Node-creation & Context popups
-## Builds and opens either the node context menu (when right-clicking a node) or the node-creation popup.
+## Builds and opens the node context menu, frame context menu, or node-creation popup depending on what was right-clicked.
 func _on_popup_request(at_position: Vector2) -> void:
 	_pending_connection_from = {}
+	_last_popup_local_pos = at_position
 	var clicked_node := _get_graph_node_at(at_position)
 	if clicked_node != null:
 		show_node_context_menu(clicked_node)
 		return
-	_last_popup_local_pos = at_position
+	var clicked_frame := _get_graph_frame_at(at_position)
+	if clicked_frame != null:
+		show_frame_context_menu(clicked_frame)
+		return
 	_show_node_creation_popup()
 
 ## Returns the topmost [BehaviorGraphNodeBase] whose bounding rect in local coordinates contains [param local_pos], or [code]null[/code].
@@ -897,11 +953,50 @@ func _get_graph_node_at(local_pos: Vector2) -> BehaviorGraphNodeBase:
 		var graph_node := children[i] as BehaviorGraphNodeBase
 		if graph_node == null or not graph_node.visible:
 			continue
-		if Rect2(graph_node.position, graph_node.size).has_point(local_pos):
+		if Rect2(graph_node.position, graph_node.size * zoom).has_point(local_pos):
 			return graph_node
 	return null
 
-## Opens the context menu (Copy, Cut, Frame, Free from Frame, Delete) for [param clicked_node] and the current selection without opening the graph creation popup.
+## Returns the topmost [BehaviorGraphFrame] whose bounding rect in local coordinates contains [param local_pos], or [code]null[/code].
+func _get_graph_frame_at(local_pos: Vector2) -> BehaviorGraphFrame:
+	var children := get_children()
+	for i in range(children.size() - 1, -1, -1):
+		var frame := children[i] as BehaviorGraphFrame
+		if frame == null or not frame.visible:
+			continue
+		if Rect2(frame.position, frame.size * zoom).has_point(local_pos):
+			return frame
+	return null
+
+func _add_bb_menu_items(menu: PopupMenu, targets: Array[BehaviorNode], scope_suffix: String, base_id: int, include_steps: bool = true, show_accels: bool = true) -> bool:
+	var expanded : Array[BehaviorNode] = _expand_target_nodes(targets, include_steps)
+	var has_props : bool = false
+	var has_links : bool = false
+	for bn in expanded:
+		if bn.has_behavior_properties():
+			has_props = true
+		if not bn._blackboard_bindings.is_empty():
+			has_links = true
+	if not has_props:
+		return false
+	var scope_desc : String = scope_suffix.strip_edges().to_lower()
+	var on_desc : String = (" on %s" % scope_desc) if not scope_desc.is_empty() else ""
+	menu.add_item("Clear Variable Links%s" % scope_suffix, base_id, _clear_links_key if show_accels else KEY_NONE)
+	menu.set_item_disabled(-1, not has_links)
+	menu.set_item_tooltip(-1, "Removes blackboard bindings from all inline variables%s, restoring local values." % on_desc)
+	menu.add_item("Auto-link Variables%s" % scope_suffix, base_id + 1, _auto_link_key if show_accels else KEY_NONE)
+	menu.set_item_tooltip(-1, "Binds every unbound variable%s whose name matches an existing type-compatible Blackboard variable." % on_desc)
+	menu.add_item("Add & Auto-link Variables%s" % scope_suffix, base_id + 2, _add_auto_link_key if show_accels else KEY_NONE)
+	menu.set_item_tooltip(-1, "Binds matching Blackboard variables and creates missing ones initialized to their type's default constructor value%s." % on_desc)
+	return true
+
+func _handle_bb_menu_action(action_offset: int, targets: Array[BehaviorNode], include_steps: bool = true) -> void:
+	match action_offset:
+		0: clear_node_variable_links(targets, include_steps)
+		1: auto_link_nodes(targets, false, &"", true, include_steps)
+		2: auto_link_nodes(targets, true, &"", true, include_steps)
+
+## Opens the context menu for [param clicked_node] and the current selection without opening the graph creation popup.
 func show_node_context_menu(clicked_node: BehaviorGraphNodeBase) -> void:
 	if current_graph == null or clicked_node == null:
 		return
@@ -913,28 +1008,60 @@ func show_node_context_menu(clicked_node: BehaviorGraphNodeBase) -> void:
 	var selected := _get_selected_nodes()
 	var has_framed : bool = false
 	var stackable : Array[BehaviorGraphNodeBase] = []
+	var selected_bns : Array[BehaviorNode] = []
 	for gn in selected:
 		if get_element_frame(gn.name) != null:
 			has_framed = true
-		if gn.node != null and gn.node.is_stackable_linear_node():
-			stackable.append(gn)
+		if gn.node != null:
+			selected_bns.append(gn.node)
+			if gn.node.is_stackable_linear_node():
+				stackable.append(gn)
+
+	var step_selected : bool = _selected_step != null and StringName(clicked_node.name) == _selected_step_block
+	var single_seq_block : bool = selected.size() == 1 and clicked_node.node is BehaviorSequenceBlock
 
 	var menu := PopupMenu.new()
-	menu.add_item("Copy", 0)
-	menu.add_item("Cut", 1)
+	menu.add_item("Copy", 0, (KEY_MASK_CTRL | KEY_C) as Key)
+	menu.add_item("Cut", 1, (KEY_MASK_CTRL | KEY_X) as Key)
 	menu.add_separator()
 	if stackable.size() >= 2:
 		menu.add_item("Merge into Sequence Block", 5)
-	menu.add_item("Frame", 2)
+	menu.add_item("Frame", 2, _toggle_frame_key if not has_framed else KEY_NONE)
 	if has_framed:
-		menu.add_item("Free from Frame", 3)
-	var step_selected : bool = _selected_step != null and StringName(clicked_node.name) == _selected_step_block
+		menu.add_item("Free from Frame", 3, _toggle_frame_key)
+
+	var primary_targets : Array[BehaviorNode] = []
+	if step_selected:
+		primary_targets.append(_selected_step)
+	else:
+		primary_targets = selected_bns
+	var primary_suffix : String = " (Step)" if step_selected else (" (All Block Steps)" if single_seq_block else (" (Selected Nodes)" if selected.size() > 1 else ""))
+	var sep_idx : int = menu.item_count
 	menu.add_separator()
-	menu.add_item("Delete Step" if step_selected else "Delete", 4)
+	var added_bb : bool = _add_bb_menu_items(menu, primary_targets, primary_suffix, 7, true, true)
+	if single_seq_block:
+		var block_targets : Array[BehaviorNode] = [clicked_node.node]
+		var alt_sub := PopupMenu.new()
+		var alt_include_steps : bool = step_selected
+		var alt_label : String = "All Block Steps" if step_selected else "Block Properties Only"
+		if _add_bb_menu_items(alt_sub, block_targets, "", 10, alt_include_steps, false):
+			alt_sub.id_pressed.connect(func(sid: int): _handle_bb_menu_action(sid - 10, block_targets, alt_include_steps))
+			menu.add_submenu_node_item(alt_label, alt_sub)
+			added_bb = true
+		else:
+			alt_sub.queue_free()
+	if not added_bb:
+		menu.remove_item(sep_idx)
+
+	menu.add_separator()
+	menu.add_item("Delete Step" if step_selected else "Delete", 4, KEY_DELETE)
 	if step_selected:
 		menu.add_item("Delete Sequence Block", 6)
 
 	menu.id_pressed.connect(func(id: int):
+		if id >= 7 and id <= 9:
+			_handle_bb_menu_action(id - 7, primary_targets, true)
+			return
 		match id:
 			0: copy_selected_nodes()
 			1: _on_cut_nodes_request()
@@ -957,11 +1084,63 @@ func show_node_context_menu(clicked_node: BehaviorGraphNodeBase) -> void:
 				if not names.is_empty():
 					_on_delete_nodes_request(names)
 	)
+	_popup_ephemeral_menu(menu)
+
+## Opens the context menu for a standard visual [BehaviorGraphFrame], exposing batch actions on its attached nodes.
+func show_frame_context_menu(clicked_frame: BehaviorGraphFrame) -> void:
+	if current_graph == null or clicked_frame == null:
+		return
+	if not clicked_frame.selected:
+		_deselect_all()
+		clicked_frame.selected = true
+		selected_node_changed.emit(null)
+
+	var frame_nodes : Array[BehaviorNode] = _get_frame_behavior_nodes(clicked_frame)
+	var frame_node_names : Array[StringName] = []
+	for bn in frame_nodes:
+		frame_node_names.append(StringName(bn.resource_name))
+
+	var menu := PopupMenu.new()
+	menu.add_item("Add Node Here...", 0, _open_menu_key)
+	menu.add_item("Select All Frame Nodes", 1)
+	menu.set_item_disabled(-1, frame_nodes.is_empty())
+
+	if not frame_nodes.is_empty():
+		var sep_idx : int = menu.item_count
+		menu.add_separator()
+		if not _add_bb_menu_items(menu, frame_nodes, " (All Frame Nodes)", 7, true, true):
+			menu.remove_item(sep_idx)
+		menu.add_separator()
+		menu.add_item("Toggle Mute (All Frame Nodes)", 2, _mute_key)
+		menu.add_item("Toggle Breakpoint (All Frame Nodes)", 3, _breakpoint_key)
+		menu.add_item("Auto-Layout Frame", 4, _auto_layout_key)
+
+	menu.add_separator()
+	menu.add_item("Delete Frame", 5, KEY_DELETE)
+
+	menu.id_pressed.connect(func(id: int):
+		if id >= 7 and id <= 9:
+			_handle_bb_menu_action(id - 7, frame_nodes, true)
+			return
+		match id:
+			0: _show_node_creation_popup()
+			1:
+				_deselect_all()
+				_do_select_nodes(frame_node_names)
+			2: _toggle_debug_flag_on_nodes(frame_nodes, &"mute")
+			3: _toggle_debug_flag_on_nodes(frame_nodes, &"breakpoint")
+			4: auto_layout_graph(frame_node_names)
+			5:
+				var del_frame : Array[StringName] = [StringName(clicked_frame.name)]
+				_on_delete_nodes_request(del_frame)
+	)
+	_popup_ephemeral_menu(menu)
+
+func _popup_ephemeral_menu(menu: PopupMenu) -> void:
 	menu.popup_hide.connect(func():
 		if is_instance_valid(menu):
 			menu.queue_free()
 	, CONNECT_ONE_SHOT | CONNECT_DEFERRED)
-
 	add_child(menu)
 	menu.position = DisplayServer.mouse_get_position()
 	menu.popup()
