@@ -20,6 +20,9 @@ signal blackboard_value_changed(key: StringName, value: Variant)
 					BG.set_signal(bb_var.changed, emit_changed, true)
 		changed.emit()
 
+@export_tool_button("Prune Unused Variables", "Clear")
+var prune_unused_variables : Callable = prune_unused_blackboard_variables
+
 @export_group("Graph Properties")
 
 ##BehaviorNodes contained in this graph
@@ -168,6 +171,47 @@ func bind_blackboard_variable(variable: BlackboardVariable) -> void:
 
 func _on_bb_value_changed(new_value: Variant, key: StringName) -> void:
 	blackboard_value_changed.emit(key, new_value)
+
+## Removes local, non-exported [BlackboardVariable]s not referenced by any node, sequence step, or condition decorator.
+func prune_unused_blackboard_variables() -> void:
+	var used : Dictionary = {}
+	var collect := func(bn: BehaviorNode) -> void:
+		for k in bn._blackboard_bindings.values():
+			used[StringName(k)] = true
+		if String(bn.decorator.get("type", "none")) == "condition":
+			var dk := StringName(bn.decorator.get("blackboard_key", &""))
+			if dk != &"":
+				used[dk] = true
+	for bn in nodes.values():
+		if bn == null:
+			continue
+		collect.call(bn)
+		if bn is BehaviorSequenceBlock:
+			for step in (bn as BehaviorSequenceBlock).steps:
+				if step != null:
+					collect.call(step)
+
+	var before : Array[BlackboardVariable] = []
+	before.assign(blackboard)
+	var kept : Array[BlackboardVariable] = []
+	for v in before:
+		if v != null and (used.has(v.name) or v.export_variable or v.share_scope != BG.ShareScope.LOCAL):
+			kept.append(v)
+
+	var removed : int = before.size() - kept.size()
+	if removed <= 0:
+		print("BeGraph: no unused blackboard variables found")
+		return
+
+	if Engine.is_editor_hint() and Engine.has_singleton(&"EditorInterface"):
+		var ur = Engine.get_singleton(&"EditorInterface").call(&"get_editor_undo_redo")
+		ur.create_action("Prune Unused Blackboard Variables", UndoRedo.MERGE_DISABLE, self)
+		ur.add_do_property(self, &"blackboard", kept)
+		ur.add_undo_property(self, &"blackboard", before)
+		ur.commit_action()
+	else:
+		blackboard = kept
+	print("BeGraph: pruned %d unused blackboard variable(s)" % removed)
 #endregion
 
 func set_agent(n: Node) -> void:

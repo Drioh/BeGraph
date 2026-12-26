@@ -57,6 +57,9 @@ var _paste_item_idx: int = -1
 var _connections_style: int = BehaviorGraphLayout.ConnectionsStyle.SMOOTH
 ## Cached graph layout orientation from [constant BehaviorGraphLayout.GRAPH_ORIENTATION_SETTING].
 var _orientation: int = BehaviorGraphLayout.Orientation.VERTICAL
+var _auto_link_on_create: int = 1
+var _auto_connect_on_create: bool = false
+var _auto_connect_on_shortcut: bool = true
 ## Cached hotkeys resolved from [ProjectSettings].
 var _focus_key: Key = KEY_F
 var _mute_key: Key = KEY_M
@@ -161,6 +164,9 @@ func _apply_graph_settings() -> void:
 	BehaviorGraphLayout.apply_grid_style(self)
 	_connections_style = BehaviorGraphLayout.get_connections_style()
 	_orientation = BehaviorGraphLayout.get_orientation()
+	_auto_link_on_create = int(ProjectSettings.get_setting(BehaviorGraphLayout.AUTO_LINK_ON_CREATE_SETTING, 1))
+	_auto_connect_on_create = bool(ProjectSettings.get_setting(BehaviorGraphLayout.AUTO_CONNECT_ON_CREATE_SETTING, false))
+	_auto_connect_on_shortcut = bool(ProjectSettings.get_setting(BehaviorGraphLayout.AUTO_CONNECT_ON_SHORTCUT_SETTING, true))
 	for child in get_children():
 		if child is BehaviorGraphNode:
 			(child as BehaviorGraphNode).refresh_condition_slot_heights()
@@ -227,9 +233,11 @@ func _shortcut_input(event: InputEvent) -> void:
 		elif key_event.keycode == _auto_layout_key:
 			auto_layout_graph()
 		elif _quick_create_hotkeys.has(key_event.keycode):
-			_quick_create_node(_quick_create_hotkeys[key_event.keycode])
+			_quick_create_node(_quick_create_hotkeys[key_event.keycode], false)
 		else:
 			handled = false
+	elif key_event.shift_pressed and not key_event.ctrl_pressed and not key_event.alt_pressed and _quick_create_hotkeys.has(key_event.keycode):
+		_quick_create_node(_quick_create_hotkeys[key_event.keycode], true)
 	elif key_event.ctrl_pressed and not key_event.alt_pressed and not key_event.shift_pressed:
 		match key_event.keycode:
 			KEY_A: _select_all()
@@ -538,10 +546,10 @@ func _apply_debug_flags(states: Dictionary) -> void:
 		bn.breakpoint_enabled = pair[1]
 		bn.emit_changed()
 
-func _quick_create_node(script_path: String) -> void:
+func _quick_create_node(script_path: String, invert_auto_link: bool = false) -> void:
 	var mouse_pos : Vector2 = get_local_mouse_position()
 	_last_popup_local_pos = mouse_pos if Rect2(Vector2.ZERO, size).has_point(mouse_pos) else size * 0.5
-	add_node(script_path)
+	add_node(script_path, invert_auto_link, true)
 
 ## If at least one selected node is inside a frame, detaches every framed node in the selection; otherwise wraps the selection in a new frame.
 func toggle_frame_on_selection() -> void:
@@ -618,17 +626,76 @@ func load_node(node_to_load : BehaviorNode, register_in_graph : bool = false) ->
 
 #region Node management
 
-## Adds a new [BehaviorGraphNode], assigns it a [BehaviorNode] script, positions it at the initial popup click position, and registers it in [member current_graph].
-func add_node(script_path: String = "") -> BehaviorGraphNodeBase:
+## Adds a new [BehaviorGraphNode], optionally auto-linking its properties to the Blackboard and auto-connecting it from currently selected node(s), as a single undoable action.
+func add_node(script_path: String = "", invert_auto_link: bool = false, from_shortcut: bool = false) -> BehaviorGraphNodeBase:
 	if script_path == "":
 		push_error("Script path not valid")
 		return null
 
+	var bn : BehaviorNode = load(script_path).new()
+	var prev_selected : Array[BehaviorGraphNodeBase] = _get_selected_nodes()
+	var should_auto_connect : bool = _pending_connection_from.is_empty() and bn.input \
+		and not prev_selected.is_empty() \
+		and (_auto_connect_on_shortcut if from_shortcut else _auto_connect_on_create)
+
 	var position : Vector2 = (_last_popup_local_pos + scroll_offset) / zoom
+	if from_shortcut and should_auto_connect and prev_selected.size() == 1:
+		var prev_gn : BehaviorGraphNodeBase = prev_selected[0]
+		var mouse_pos : Vector2 = get_local_mouse_position()
+		if not Rect2(Vector2.ZERO, size).has_point(mouse_pos) or _get_graph_node_at(mouse_pos) != null:
+			if _orientation == BehaviorGraphLayout.Orientation.HORIZONTAL:
+				position = Vector2(prev_gn.position_offset.x + prev_gn.size.x + 60.0, prev_gn.position_offset.y)
+			else:
+				position = Vector2(prev_gn.position_offset.x, prev_gn.position_offset.y + prev_gn.size.y + 40.0)
+
+	var before_bb : Array = current_graph.blackboard.duplicate() if current_graph != null else []
+	var effective_mode : int = _auto_link_on_create
+	if invert_auto_link:
+		effective_mode = 0 if _auto_link_on_create > 0 else 1
+	var bb_changed : bool = false
+	if effective_mode > 0 and current_graph != null:
+		var create_missing : bool = effective_mode == 2
+		var single_bn : Array[BehaviorNode] = [bn]
+		auto_link_nodes(single_bn, create_missing, &"", false)
+		bb_changed = create_missing and current_graph.blackboard.size() != before_bb.size()
+
 	var node_name : StringName = _generate_unique_node_name()
-	var node : BehaviorGraphNodeBase = _instantiate_node(load(script_path).new(), position, node_name)
-	var created : Array[BehaviorNode] = [node.node]
-	_commit_undo("Create %s" % node_name, [[&"_do_load_nodes", created]], [[&"_do_remove_nodes", created]])
+	var node : BehaviorGraphNodeBase = _instantiate_node(bn, position, node_name)
+	var created : Array[BehaviorNode] = [bn]
+
+	var auto_conns : Array[Dictionary] = []
+	if should_auto_connect:
+		for prev_gn in prev_selected:
+			if prev_gn.node == null:
+				continue
+			var out_port : int = -1
+			if prev_gn.node.output:
+				if prev_gn.node.allows_multiple_outputs or prev_gn.node._next_ref.is_empty():
+					out_port = 0
+			elif not prev_gn.node.conditions.is_empty():
+				for ci in prev_gn.node.conditions.size():
+					var cn : Variant = prev_gn.node.conditions[ci].get("next", null)
+					if cn == null or StringName(cn) == &"":
+						out_port = ci
+						break
+			if out_port >= 0:
+				auto_conns.append(_make_connection(StringName(prev_gn.name), out_port, node_name, 0))
+		if not auto_conns.is_empty():
+			_do_connect_many(auto_conns)
+			_deselect_all()
+			node.selected = true
+			selected_node_changed.emit(bn)
+
+	var do_steps : Array = [[&"_do_load_nodes", created]]
+	var undo_steps : Array = [[&"_do_remove_nodes", created]]
+	if bb_changed:
+		var after_bb : Array = current_graph.blackboard.duplicate()
+		do_steps.push_front([&"_do_apply_blackboard_changes", after_bb, []])
+		undo_steps.append([&"_do_apply_blackboard_changes", before_bb, []])
+	if not auto_conns.is_empty():
+		do_steps.append([&"_do_connect_many", auto_conns])
+		undo_steps.push_front([&"_do_disconnect_many", auto_conns])
+	_commit_undo("Create %s" % node_name, do_steps, undo_steps)
 	return node
 
 ## Shared instantiation step: builds the visual node for [param behavior_node] at [param position],
@@ -1333,7 +1400,7 @@ func _on_node_popup_id_pressed(id: int, popup: PopupMenu) -> void:
 		_paste_snapshot(_clipboard, offset)
 		return
 	
-	_complete_pending_connection(add_node(script_path))
+	_complete_pending_connection(add_node(script_path, Input.is_key_pressed(KEY_SHIFT), false))
 
 ## Checks if a [BehaviorNode] script disables its input port without instantiating scripts that don't override [method BehaviorNode.set_input] to return [code]false[/code].
 func _script_has_input(scr: GDScript) -> bool:
@@ -1577,9 +1644,9 @@ func _deselect_all() -> void:
 const FRAME_PADDING :Vector2= Vector2(40, 60)
 
 ## Copies every node of [param source] (and the connections between them) into [member current_graph], wrapped in a new frame titled after [param source], as a single undoable action. [param source] is never modified.[br]
-## Properties bound to a blackboard variable are unbound and reset to the node's default value, since the blackboards of the two graphs are unrelated.[br]
-## Access points are skipped unless [param include_access_points] is true, so the embedded flow can be wired to the host graph; frames nested in [param source] are flattened (their nodes are copied, their frames aren't).
-func embed_graph(source: BehaviorGraph, include_access_points: bool = false) -> BehaviorGraphFrame:
+## When [param inject_missing] is true, blackboard variables from [param source] absent in the host graph are duplicated into [member current_graph]. When [param link_matching] is true, compatible bindings to host blackboard variables are preserved and unbound properties with matching names are auto-linked.[br]
+## Access points are skipped unless [param include_access_points] is true; frames nested in [param source] are flattened.
+func embed_graph(source: BehaviorGraph, include_access_points: bool = false, link_matching: bool = true, inject_missing: bool = true) -> BehaviorGraphFrame:
 	if current_graph == null or source == null:
 		return null
 
@@ -1603,9 +1670,35 @@ func embed_graph(source: BehaviorGraph, include_access_points: bool = false) -> 
 		bounds = bounds.expand(src.position_in_graph)
 	var offset : Vector2 = (scroll_offset + size * 0.5) / zoom - bounds.get_center()
 
-	var cloned : Dictionary = _clone_nodes_and_connections(sources, source.connections, offset, [], key_aliases)
+	var before_bb : Array = current_graph.blackboard.duplicate()
+	var after_bb : Array = before_bb.duplicate()
+	var valid_bb_keys : Array[StringName] = []
+	var existing_names : Dictionary = {}
+	for v in before_bb:
+		if v == null:
+			continue
+		existing_names[v.name] = true
+		if link_matching:
+			valid_bb_keys.append(v.name)
+
+	var bb_changed : bool = false
+	if inject_missing:
+		for src_var in source.blackboard:
+			if src_var == null or existing_names.has(src_var.name):
+				continue
+			var dup := src_var.duplicate() as BlackboardVariable
+			after_bb.append(dup)
+			existing_names[dup.name] = true
+			valid_bb_keys.append(dup.name)
+			bb_changed = true
+		if bb_changed:
+			_do_apply_blackboard_changes(after_bb, [])
+
+	var cloned : Dictionary = _clone_nodes_and_connections(sources, source.connections, offset, valid_bb_keys, key_aliases)
 	var copies : Array[BehaviorNode] = cloned["copies"]
 	var new_connections : Array[Dictionary] = cloned["connections"]
+	if link_matching:
+		auto_link_nodes(copies, false, &"", false)
 
 	var attached_names : Array[StringName] = []
 	for copy in copies:
@@ -1616,11 +1709,13 @@ func embed_graph(source: BehaviorGraph, include_access_points: bool = false) -> 
 	_do_connect_many(new_connections)
 	var frame : BehaviorGraphFrame = _do_add_frame(frame_node)
 
-	_commit_undo(
-		"Embed %s" % _graph_display_name(source),
-		[[&"_do_load_nodes", copies], [&"_do_connect_many", new_connections], [&"_do_add_frame", frame_node]],
-		[[&"_do_remove_frame", frame_node], [&"_do_disconnect_many", new_connections], [&"_do_remove_nodes", copies]]
-	)
+	var do_steps : Array = [[&"_do_load_nodes", copies], [&"_do_connect_many", new_connections], [&"_do_add_frame", frame_node]]
+	var undo_steps : Array = [[&"_do_remove_frame", frame_node], [&"_do_disconnect_many", new_connections], [&"_do_remove_nodes", copies]]
+	if bb_changed:
+		do_steps.push_front([&"_do_apply_blackboard_changes", after_bb, []])
+		undo_steps.append([&"_do_apply_blackboard_changes", before_bb, []])
+
+	_commit_undo("Embed %s" % _graph_display_name(source), do_steps, undo_steps)
 
 	return frame
 
@@ -1698,13 +1793,19 @@ func _sync_frame_attachments() -> void:
 
 func _unbind_blackboard_properties(node: BehaviorNode, keep_if_in: Array[StringName] = []) -> void:
 	for prop in node._blackboard_bindings.keys().duplicate():
-		if keep_if_in.has(StringName(node._blackboard_bindings[prop])): continue
-		
+		var bb_key := StringName(node._blackboard_bindings[prop])
+		if keep_if_in.has(bb_key):
+			var bb_var : BlackboardVariable = current_graph.get_blackboard_property(bb_key) if current_graph != null else null
+			var p_type : Variant = node.get_node_property_info(prop, "type")
+			if bb_var != null and (p_type == null or BG.is_type_compatible(typeof(bb_var.value), int(p_type))):
+				continue
 		node.set_node_property_blackboard_key(prop)
 	if node.decorator.has("blackboard_key"):
 		var dec_key := StringName(node.decorator.get("blackboard_key", &""))
-		if dec_key != &"" and not keep_if_in.has(dec_key):
-			node.decorator["blackboard_key"] = &""
+		if dec_key != &"":
+			var dec_var : BlackboardVariable = current_graph.get_blackboard_property(dec_key) if (current_graph != null and keep_if_in.has(dec_key)) else null
+			if dec_var == null or not BG.is_type_compatible(typeof(dec_var.value), TYPE_BOOL):
+				node.decorator["blackboard_key"] = &""
 	if node is BehaviorSequenceBlock:
 		for step in (node as BehaviorSequenceBlock).steps:
 			if step != null:

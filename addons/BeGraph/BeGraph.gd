@@ -71,12 +71,16 @@ const SETTINGS : Dictionary[String,Variant]={
 	"BeGraph/graph_settings/graph_grid_style": 1,
 	"BeGraph/graph_settings/graph_connections_style": 0,
 	"BeGraph/graph_settings/graph_orientation": 0,
+	"BeGraph/graph_settings/auto_link_variables_on_create": 1,
+	"BeGraph/graph_settings/auto_connect_on_create": false,
+	"BeGraph/graph_settings/auto_connect_on_shortcut": true,
 }
 
 const ENUM_SETTING_HINTS : Dictionary[String, String] = {
 	"BeGraph/graph_settings/graph_grid_style": "No Grid,Lines,Dots",
 	"BeGraph/graph_settings/graph_connections_style": "Smooth,Sharp",
 	"BeGraph/graph_settings/graph_orientation": "Vertical,Horizontal",
+	"BeGraph/graph_settings/auto_link_variables_on_create": "Off,Auto-link Existing,Add & Auto-link",
 }
 
 const NODE_COLORS_PREFIX :String= "BeGraph/colors/node_colors"
@@ -198,13 +202,21 @@ func _on_embed_pressed() -> void:
 	if begraph_dock.loaded_graph == null:
 		push_error("Open a Behavior Graph before embedding another one into it")
 		return
-	_open_file_dialog(EditorFileDialog.FILE_MODE_OPEN_FILE, func(path: String):
+	_open_file_dialog(EditorFileDialog.FILE_MODE_OPEN_FILE, func(path: String, opts: Dictionary):
 		var res := load(path)
 		if res is BehaviorGraph:
-			begraph_dock.graph_edit.embed_graph(res)
+			begraph_dock.graph_edit.embed_graph(
+				res,
+				false,
+				bool(opts.get("Link matching blackboard variables", true)),
+				bool(opts.get("Inject missing blackboard variables", true))
+			)
 		else:
 			push_error("\"%s\" is not a valid Behavior Graph" % path)
-	)
+	, [
+		["Link matching blackboard variables", 1],
+		["Inject missing blackboard variables", 1],
+	])
 
 #region Graph opening / saving
 
@@ -313,16 +325,21 @@ func _on_load_pressed() -> void:
 			push_error("\"%s\" is not a valid Behavior Graph" % path)
 	)
 
-## Creates a EditorFileDialog (.tres), shows it and frees it automatically when it gets closed.
-func _open_file_dialog(mode: EditorFileDialog.FileMode, on_selected: Callable) -> void:
+## Creates an EditorFileDialog (.tres), shows it (with optional checkbox [param options] as [code][label, default_idx][/code] pairs) and frees it automatically when closed.
+func _open_file_dialog(mode: EditorFileDialog.FileMode, on_selected: Callable, options: Array = []) -> void:
 	var d := EditorFileDialog.new()
 	d.file_mode = mode
 	d.access = EditorFileDialog.ACCESS_RESOURCES
 	d.add_filter("*.tres", "Behavior Graph")
 	if mode == EditorFileDialog.FILE_MODE_SAVE_FILE:
 		d.current_file = "NewBehaviorGraph.tres"
+	for opt in options:
+		d.add_option(String(opt[0]), PackedStringArray(), int(opt[1]))
 	d.file_selected.connect(func(path: String):
-		on_selected.call(path)
+		if options.is_empty():
+			on_selected.call(path)
+		else:
+			on_selected.call(path, d.get_selected_options())
 		d.queue_free()
 	)
 	d.canceled.connect(d.queue_free)
