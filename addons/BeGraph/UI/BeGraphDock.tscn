@@ -8,7 +8,6 @@
 [ext_resource type="Texture2D" uid="uid://dp7v8krbo2g8n" path="res://addons/BeGraph/Icons/load_icon.svg" id="4_fo02r"]
 [ext_resource type="Texture2D" uid="uid://32kkp5pbn562" path="res://addons/BeGraph/Icons/save_as_icon.svg" id="4_vf8wo"]
 [ext_resource type="Texture2D" uid="uid://by1pqwd4uob8o" path="res://addons/BeGraph/Icons/embed_graph_icon.svg" id="6_yi4b3"]
-[ext_resource type="Texture2D" uid="uid://clw4llfqosy5e" path="res://addons/BeGraph/Icons/info_icon.svg" id="7_fo02r"]
 [ext_resource type="PackedScene" uid="uid://6x5anjokya3t" path="res://addons/BeGraph/UI/BehaviorNodeInfoPanel.tscn" id="10_grsls"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hdwr6"]
@@ -38,6 +37,17 @@ corner_radius_bottom_left = 8
 
 [sub_resource type="LabelSettings" id="LabelSettings_hdwr6"]
 font_size = 96
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_sfsix"]
+content_margin_left = 4.0
+content_margin_top = 4.0
+content_margin_right = 4.0
+content_margin_bottom = 4.0
+bg_color = Color(0.23529412, 0.23529412, 0.23529412, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
 
 [node name="BeGraphDock" type="PanelContainer" unique_id=1354286410]
 anchors_preset = 15
@@ -135,30 +145,19 @@ icon = ExtResource("4_vf8wo")
 flat = true
 icon_alignment = 1
 
-[node name="VSeparator" type="VSeparator" parent="GraphContainer/HBoxContainer/PanelContainer/HBoxContainer" unique_id=1143243255]
-layout_mode = 2
-offset_transform_enabled = true
-theme_override_constants/separation = 2
-theme_override_styles/separator = SubResource("StyleBoxLine_rnfta")
-
-[node name="InfoButton" type="Button" parent="GraphContainer/HBoxContainer/PanelContainer/HBoxContainer" unique_id=335333109]
-unique_name_in_owner = true
-layout_mode = 2
-tooltip_text = "Show/Hide Info Panel"
-toggle_mode = true
-icon = ExtResource("7_fo02r")
-flat = true
-icon_alignment = 1
-
-[node name="HBoxContainer2" type="HSplitContainer" parent="GraphContainer" unique_id=1334396200]
+[node name="GraphArea" type="Control" parent="GraphContainer" unique_id=1334396200]
+clip_contents = true
 layout_mode = 2
 size_flags_vertical = 3
 
-[node name="GraphEdit" type="GraphEdit" parent="GraphContainer/HBoxContainer2" unique_id=522006960]
+[node name="GraphEdit" type="GraphEdit" parent="GraphContainer/GraphArea" unique_id=522006960]
 unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 3
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_cy14o")
 grid_pattern = 1
 right_disconnects = true
@@ -168,10 +167,13 @@ show_menu = false
 show_zoom_buttons = false
 script = ExtResource("4_5bs10")
 
-[node name="InfoPanel" parent="GraphContainer/HBoxContainer2" unique_id=226918092 instance=ExtResource("10_grsls")]
+[node name="InfoPanel" parent="GraphContainer/GraphArea" unique_id=226918092 instance=ExtResource("10_grsls")]
 unique_name_in_owner = true
-visible = false
-layout_mode = 2
+layout_mode = 0
+offset_left = 16.0
+offset_top = 16.0
+offset_right = 376.0
+offset_bottom = 456.0
 
 [node name="IntroContainer" type="VBoxContainer" parent="." unique_id=659244635]
 unique_name_in_owner = true
@@ -184,19 +186,41 @@ label_settings = SubResource("LabelSettings_hdwr6")
 
 [node name="Label2" type="Label" parent="IntroContainer" unique_id=1694099619]
 layout_mode = 2
+offset_transform_enabled = true
+offset_transform_position = Vector2(-40, 0)
+offset_transform_visual_only = false
 text = "by Dario Romano"
 horizontal_alignment = 2
 
-[node name="IntroNewButton" type="Button" parent="IntroContainer" unique_id=551766206]
+[node name="PanelContainer" type="PanelContainer" parent="IntroContainer" unique_id=1469657805]
+layout_mode = 2
+size_flags_horizontal = 0
+offset_transform_enabled = true
+offset_transform_position = Vector2(40, 0)
+offset_transform_visual_only = false
+theme_override_styles/panel = SubResource("StyleBoxFlat_sfsix")
+
+[node name="VBoxContainer" type="VBoxContainer" parent="IntroContainer/PanelContainer" unique_id=301508243]
+layout_mode = 2
+
+[node name="IntroNewButton" type="Button" parent="IntroContainer/PanelContainer/VBoxContainer" unique_id=551766206]
 unique_name_in_owner = true
 layout_mode = 2
+size_flags_horizontal = 0
+offset_transform_position = Vector2(40, 0)
+offset_transform_visual_only = false
 text = "Create New Graph"
 icon = ExtResource("3_3ptl5")
+flat = true
 alignment = 0
 
-[node name="IntroLoadButton" type="Button" parent="IntroContainer" unique_id=867079962]
+[node name="IntroLoadButton" type="Button" parent="IntroContainer/PanelContainer/VBoxContainer" unique_id=867079962]
 unique_name_in_owner = true
 layout_mode = 2
+size_flags_horizontal = 0
+offset_transform_position = Vector2(40, 0)
+offset_transform_visual_only = false
 text = "Load Graph"
 icon = ExtResource("4_fo02r")
+flat = true
 alignment = 0

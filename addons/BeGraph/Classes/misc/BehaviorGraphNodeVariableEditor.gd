@@ -252,8 +252,14 @@ func _decorate_property_editor(editor: EditorProperty, prop_type: int, type_tip:
 				spin.suffix = String(suffixes[i])
 	for child in editor.find_children("*", "Control", true, false):
 		var ctrl := child as Control
-		if ctrl != null and ctrl.tooltip_text.is_empty():
+		if ctrl == null:
+			continue
+		if ctrl.tooltip_text.is_empty():
 			ctrl.tooltip_text = type_tip
+		if ctrl is LineEdit or ctrl is EditorSpinSlider:
+			ctrl.flat = true
+		elif ctrl is Button and not (ctrl is ColorPickerButton):
+			ctrl.flat = true
 
 static func _is_complex_type(t: int) -> bool:
 	return t == TYPE_ARRAY or t == TYPE_DICTIONARY or (t >= TYPE_PACKED_BYTE_ARRAY and t <= TYPE_PACKED_VECTOR4_ARRAY)

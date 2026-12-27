@@ -6,7 +6,9 @@ extends PanelContainer
 ## Scene reused for each property row's inline editor (same one [BehaviorGraphNode] uses).
 const BEHAVIOR_GRAPH_NODE_VARIABLE = preload("uid://bup4fdlymdgmo")
 const DECORATOR_TYPES : PackedStringArray = ["none", "inverter", "force", "repeater", "time_limit", "cooldown", "delay", "condition"]
-const DECORATOR_LABELS : PackedStringArray = ["None", "Inverter", "Force", "Repeater", "Time Limit", "Cooldown", "Delay", "Condition"]
+const EXPANDED_MIN_SIZE := Vector2(260.0, 180.0)
+const COLLAPSED_MIN_SIZE := Vector2(180.0, 0.0)
+const DEFAULT_EXPANDED_SIZE := Vector2(360.0, 440.0)
 
 ## Text shown when nothing is selected.
 var no_node_text: String = "No node selected."
@@ -18,27 +20,39 @@ var not_connected_text: String = "(not connected)"
 ## blackboard (un)links in the same graph history.
 var graph_edit : BehaviorGraphEdit = null
 
+@onready var drag_bar: HBoxContainer = %DragBar
+@onready var close_button: Button = %CloseButton
+@onready var resize_handle: Control = %ResizeHandle
 @onready var empty_label: Label = %EmptyLabel
 @onready var scroll: ScrollContainer = %ScrollContainer
-@onready var content: VBoxContainer = %Content
-@onready var next_label: RichTextLabel = %NextLabel
-@onready var instruction_caption_container: HBoxContainer = %InstructionCaptionContainer
-@onready var instruction_label: RichTextLabel = %InstructionLabel
-@onready var info_caption_container: HBoxContainer = %InfoCaptionContainer
 @onready var info_label: RichTextLabel = %InfoLabel
-@onready var conditions_caption_container: HBoxContainer = %ConditionsCaptionContainer
-@onready var conditions_container: VBoxContainer = %ConditionsContainer
-@onready var properties_caption_container: HBoxContainer = %PropertiesCaptionContainer
 @onready var properties_container: VBoxContainer = %PropertiesContainer
 
-@onready var title_bar_color: ColorRect = %TitleBarColor
 @onready var title_label: Label = %TitleLabel
-@onready var category_label: Label = %CategoryLabel
-@onready var inspect_code_button: Button = %InspectCodeButton
+@onready var category_button: Button = %CategoryButton
 @onready var node_actions_container: HBoxContainer = %NodeActionsContainer
 @onready var breakpoint_button: Button = %BreakpointButton
 @onready var mute_button: Button = %MuteButton
 @onready var free_from_frame_button: Button = %FreeFromFrameButton
+
+@onready var decorator_section: VBoxContainer = %DecoratorSection
+@onready var decorator_type_option: OptionButton = %DecoratorTypeOption
+@onready var decorator_fields: VBoxContainer = %DecoratorFields
+@onready var force_variant_option: OptionButton = %ForceVariantOption
+@onready var repeater_variant_option: OptionButton = %RepeaterVariantOption
+@onready var repeater_count_row: HBoxContainer = %RepeaterCountRow
+@onready var repeater_count_spin: SpinBox = %RepeaterCountSpin
+@onready var repeater_timeout_row: HBoxContainer = %RepeaterTimeoutRow
+@onready var repeater_timeout_spin: SpinBox = %RepeaterTimeoutSpin
+@onready var repeater_delay_spin: SpinBox = %RepeaterDelaySpin
+@onready var time_limit_seconds_spin: SpinBox = %TimeLimitSecondsSpin
+@onready var time_limit_on_timeout_option: OptionButton = %TimeLimitOnTimeoutOption
+@onready var cooldown_seconds_spin: SpinBox = %CooldownSecondsSpin
+@onready var cooldown_mode_option: OptionButton = %CooldownModeOption
+@onready var delay_seconds_spin: SpinBox = %DelaySecondsSpin
+@onready var delay_mode_option: OptionButton = %DelayModeOption
+@onready var condition_key_option: OptionButton = %ConditionKeyOption
+@onready var condition_expected_option: OptionButton = %ConditionExpectedOption
 
 ## Blackboard of the currently loaded graph, forwarded to every property editor.
 var _blackboard: Array[BlackboardVariable] = []
@@ -46,27 +60,126 @@ var _blackboard: Array[BlackboardVariable] = []
 var _current_node: BehaviorNode = null
 var _parent_graph: BehaviorGraph = null
 var _property_signature: Array = []
-var _decorator_section: VBoxContainer
-var _decorator_type_option: OptionButton
-var _decorator_fields: VBoxContainer
-var _skip_next_decorator_refresh: bool = false
 var _step_up_button: Button
 var _step_down_button: Button
 var _step_detach_button: Button
 var _step_remove_button: Button
+var _expanded: bool = false
+var _expanded_size: Vector2 = DEFAULT_EXPANDED_SIZE
+var _dragging: bool = false
+var _drag_offset: Vector2 = Vector2.ZERO
+var _resizing: bool = false
+var _resize_start_mouse: Vector2 = Vector2.ZERO
+var _resize_start_size: Vector2 = Vector2.ZERO
+var _positioned: bool = false
 
 func _ready() -> void:
-	if inspect_code_button:
-		BG.set_signal(inspect_code_button.pressed, _on_inspect_code_pressed, true)
+	category_button.pressed.connect(_on_inspect_code_pressed)
 	breakpoint_button.toggled.connect(_on_debug_flag_toggled.bind(&"breakpoint"))
 	mute_button.toggled.connect(_on_debug_flag_toggled.bind(&"mute"))
 	free_from_frame_button.pressed.connect(_on_free_from_frame_pressed)
+	close_button.toggled.connect(set_expanded)
+	drag_bar.gui_input.connect(_on_drag_bar_input)
+	resize_handle.gui_input.connect(_on_resize_handle_input)
+	resize_handle.draw.connect(_on_draw_resize_handle)
+	visibility_changed.connect(_on_visibility_changed)
+	var parent_ctrl := get_parent_control()
+	if parent_ctrl != null:
+		BG.set_signal(parent_ctrl.resized, _place_or_clamp, true)
+	_connect_decorator_controls()
 	_build_step_action_buttons()
-	_build_decorator_section()
 	clear()
+	set_expanded(false)
 
 func _exit_tree() -> void:
+	var parent_ctrl := get_parent_control()
+	if parent_ctrl != null:
+		BG.set_signal(parent_ctrl.resized, _place_or_clamp, false)
 	_disconnect_current_node()
+
+func toggle_expanded() -> void:
+	set_expanded(not _expanded)
+
+func set_expanded(expanded: bool) -> void:
+	if _expanded and not expanded:
+		_expanded_size = size
+	_expanded = expanded
+	close_button.set_pressed_no_signal(expanded)
+	resize_handle.visible = expanded
+	_sync_body_visibility()
+	var right_edge : float = position.x + size.x
+	if expanded:
+		custom_minimum_size = EXPANDED_MIN_SIZE
+		size = _expanded_size
+		close_button.offset_transform_scale.y = -1.35
+	else:
+		custom_minimum_size = COLLAPSED_MIN_SIZE
+		size = Vector2(COLLAPSED_MIN_SIZE.x, get_combined_minimum_size().y)
+		close_button.offset_transform_scale.y = 1.35
+	if _positioned:
+		position.x = right_edge - size.x
+	_clamp_to_parent()
+
+func _sync_body_visibility() -> void:
+	scroll.visible = _expanded and _current_node != null
+	empty_label.visible = _expanded and _current_node == null
+
+func _on_visibility_changed() -> void:
+	if not visible:
+		_dragging = false
+		_resizing = false
+		return
+	_place_or_clamp()
+
+func _place_or_clamp() -> void:
+	var parent_ctrl := get_parent_control()
+	if parent_ctrl == null or parent_ctrl.size.x <= 0.0 or parent_ctrl.size.y <= 0.0:
+		return
+	if not _positioned:
+		if _expanded:
+			size = Vector2(minf(_expanded_size.x, parent_ctrl.size.x - 24.0), minf(_expanded_size.y, parent_ctrl.size.y - 24.0))
+		position = Vector2(parent_ctrl.size.x - size.x - 12.0, 12.0)
+		_positioned = true
+	_clamp_to_parent()
+
+func _on_drag_bar_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		_dragging = event.pressed
+		if _dragging:
+			_drag_offset = get_global_mouse_position() - global_position
+		accept_event()
+	elif event is InputEventMouseMotion and _dragging:
+		global_position = get_global_mouse_position() - _drag_offset
+		_clamp_to_parent()
+		accept_event()
+
+func _on_resize_handle_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		_resizing = event.pressed
+		if _resizing:
+			_resize_start_mouse = get_global_mouse_position()
+			_resize_start_size = size
+		accept_event()
+	elif event is InputEventMouseMotion and _resizing:
+		size = _resize_start_size + (get_global_mouse_position() - _resize_start_mouse)
+		_clamp_to_parent()
+		_expanded_size = size
+		accept_event()
+
+func _on_draw_resize_handle() -> void:
+	var s : Vector2 = resize_handle.size
+	var col := Color(0.65, 0.68, 0.74, 0.55)
+	resize_handle.draw_line(Vector2(s.x - 10.0, s.y - 2.0), Vector2(s.x - 2.0, s.y - 10.0), col, 1.5, true)
+	resize_handle.draw_line(Vector2(s.x - 5.0, s.y - 2.0), Vector2(s.x - 2.0, s.y - 5.0), col, 1.5, true)
+
+func _clamp_to_parent() -> void:
+	var parent_ctrl := get_parent_control()
+	if parent_ctrl == null or parent_ctrl.size.x <= 0.0 or parent_ctrl.size.y <= 0.0:
+		return
+	var min_sz : Vector2 = custom_minimum_size
+	var max_sz : Vector2 = parent_ctrl.size
+	size = Vector2(clampf(size.x, minf(min_sz.x, max_sz.x), max_sz.x), clampf(size.y, minf(min_sz.y, max_sz.y), max_sz.y))
+	position = Vector2(clampf(position.x, 0.0, maxf(0.0, max_sz.x - size.x)), clampf(position.y, 0.0, maxf(0.0, max_sz.y - size.y)))
 
 func _on_inspect_code_pressed() -> void:
 	if _current_node == null or not Engine.is_editor_hint():
@@ -94,35 +207,20 @@ func show_node(node: BehaviorNode, blackboard: Array[BlackboardVariable]) -> voi
 	if _parent_graph != null:
 		BG.set_signal(_parent_graph.changed, _on_parent_graph_changed, true, CONNECT_DEFERRED)
 
-	empty_label.hide()
-	scroll.show()
+	_sync_body_visibility()
 	_refresh_action_buttons()
 	
 	var const_map = node.get_script().get_script_constant_map()
 	title_label.text = "%s (%s)"%[const_map["DISPLAY_NAME"],node.resource_name] if const_map.has("DISPLAY_NAME") else node.resource_name
 	
-	var color_str : String = "BeGraph/colors/node_colors/%s/border" % node.node_category
-	title_bar_color.color= ProjectSettings.get_setting(color_str)
-	
-	category_label.text = node.node_category
-	
-	var has_instruction : bool = node.instruction !=""
-	instruction_caption_container.visible = has_instruction
-	instruction_label.visible = has_instruction
-	if has_instruction:
-		instruction_label.text = node.instruction
-		instruction_label.reset_size.call_deferred()
-	
-	_refresh_next_label()
+	category_button.text = node.node_category
 	
 	var has_display_info : bool = const_map.has("DISPLAY_INFO")
-	info_caption_container.visible = has_display_info
 	info_label.visible = has_display_info
 	if has_display_info:
 		info_label.text = const_map["DISPLAY_INFO"]
 
 	_refresh_properties(true)
-	_refresh_conditions()
 	_refresh_decorator()
 
 ## Refreshes action buttons (Breakpoint, Mute, Free from Frame), successors, and condition targets after graph edits.
@@ -130,16 +228,6 @@ func refresh_graph_state() -> void:
 	if _current_node == null:
 		return
 	_refresh_action_buttons()
-	_refresh_next_label()
-	_refresh_conditions()
-
-func _refresh_next_label() -> void:
-	if _current_node == null:
-		return
-	if not _current_node._next_ref.is_empty():
-		next_label.text = "Next(s): %s" % ", ".join(_current_node._next_ref)
-	else:
-		next_label.text = "This node has no successors"
 
 func _refresh_action_buttons() -> void:
 	if _current_node == null:
@@ -217,17 +305,13 @@ func _on_free_from_frame_pressed() -> void:
 func clear() -> void:
 	_disconnect_current_node()
 	BG.clear_children(properties_container)
-	BG.clear_children(conditions_container)
-	if _decorator_section != null:
-		_decorator_section.hide()
-	instruction_label.text = ""
+	decorator_section.hide()
 	title_label.text = ""
-	category_label.text=""
+	category_button.text = ""
 	info_label.text = ""
 	info_label.remove_theme_color_override("font_color")
-	scroll.hide()
 	empty_label.text = no_node_text
-	empty_label.show()
+	_sync_body_visibility()
 
 ## Disconnects [member _current_node] and [member _parent_graph] signals, if connected.
 func _disconnect_current_node() -> void:
@@ -240,13 +324,11 @@ func _disconnect_current_node() -> void:
 	_current_node = null
 	_parent_graph = null
 	_property_signature.clear()
-	_skip_next_decorator_refresh = false
 
 func _on_node_structure_changed() -> void:
 	if _current_node == null:
 		return
 	_refresh_properties(false)
-	_refresh_conditions()
 
 func _on_parent_graph_changed() -> void:
 	if _current_node == null or _parent_graph == null:
@@ -268,39 +350,9 @@ func _refresh_properties(force: bool) -> void:
 	_property_signature = sig
 	BG.clear_children(properties_container)
 	var has_properties : bool = not props.is_empty()
-	properties_caption_container.visible = has_properties
 	properties_container.visible = has_properties
 	for p in props:
 		_add_property_row(_current_node, p)
-
-## Rebuilds [member _conditions_container] from [member _current_node]'s [member BehaviorNode.conditions].
-func _refresh_conditions() -> void:
-	BG.clear_children(conditions_container)
-	if _current_node == null:
-		return
-	
-	conditions_caption_container.visible = !_current_node.conditions.is_empty()
-	conditions_container.visible = !_current_node.conditions.is_empty()
-
-	for condition in _current_node.conditions:
-		_add_condition_row(condition)
-
-## Appends one row for [param condition] (its raw text plus the name of the node it's linked to, or a placeholder if unlinked) to [member _conditions_container].
-func _add_condition_row(condition: Dictionary) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	conditions_container.add_child(row)
-
-	var text_label := Label.new()
-	text_label.text = String(condition["text"])
-	text_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	text_label.autowrap_mode = TextServer.AUTOWRAP_WORD
-	row.add_child(text_label)
-
-	var next: StringName = condition["next"] if condition["next"] else &""
-	var next_label := Label.new()
-	next_label.text = "-> %s" % next if next != &"" else not_connected_text
-	row.add_child(next_label)
 
 ## Appends one row (property name + inline [BehaviorGraphNodeVariableEditor]) for [param property], belonging to [param node], to [member _properties_container].
 func _add_property_row(node: BehaviorNode, property: Dictionary) -> void:
@@ -333,37 +385,28 @@ func _add_property_row(node: BehaviorNode, property: Dictionary) -> void:
 		return
 	editor.var_property_editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-func _build_decorator_section() -> void:
-	_decorator_section = VBoxContainer.new()
-	_decorator_section.add_theme_constant_override("separation", 4)
-	var header := HBoxContainer.new()
-	var caption := Label.new()
-	caption.text = "DECORATOR"
-	caption.label_settings = properties_caption_container.get_child(0).label_settings
-	var sep := HSeparator.new()
-	sep.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(caption)
-	header.add_child(sep)
-	_decorator_section.add_child(header)
+func _connect_decorator_controls() -> void:
+	decorator_type_option.item_selected.connect(_on_decorator_type_selected)
+	force_variant_option.item_selected.connect(_set_decorator_field_undoable.bind("variant"))
+	repeater_variant_option.item_selected.connect(_set_decorator_field_undoable.bind("variant"))
+	repeater_count_spin.value_changed.connect(func(v: float): _set_decorator_field_undoable(int(v), "count"))
+	repeater_timeout_spin.value_changed.connect(_set_decorator_field_undoable.bind("timeout"))
+	repeater_delay_spin.value_changed.connect(_set_decorator_field_undoable.bind("between_delay"))
+	time_limit_seconds_spin.value_changed.connect(_set_decorator_field_undoable.bind("seconds"))
+	time_limit_on_timeout_option.item_selected.connect(_set_decorator_field_undoable.bind("on_timeout"))
+	cooldown_seconds_spin.value_changed.connect(_set_decorator_field_undoable.bind("seconds"))
+	cooldown_mode_option.item_selected.connect(_set_decorator_field_undoable.bind("cooldown_mode"))
+	delay_seconds_spin.value_changed.connect(_set_decorator_field_undoable.bind("seconds"))
+	delay_mode_option.item_selected.connect(_set_decorator_field_undoable.bind("delay_mode"))
+	condition_key_option.item_selected.connect(_on_condition_key_selected)
+	condition_expected_option.item_selected.connect(_set_decorator_field_undoable.bind("condition_expected"))
 
-	_decorator_type_option = OptionButton.new()
-	for lbl in DECORATOR_LABELS:
-		_decorator_type_option.add_item(lbl)
-	_decorator_type_option.item_selected.connect(_on_decorator_type_selected)
-	_decorator_section.add_child(_decorator_type_option)
-
-	_decorator_fields = VBoxContainer.new()
-	_decorator_fields.add_theme_constant_override("separation", 4)
-	_decorator_section.add_child(_decorator_fields)
-	content.add_child(_decorator_section)
-
-func _commit_decorator(next_dec: Dictionary, skip_refresh: bool = false) -> void:
+func _commit_decorator(next_dec: Dictionary) -> void:
 	if _current_node == null:
 		return
 	var before : Dictionary = _current_node.decorator.duplicate(true)
 	if before == next_dec:
 		return
-	_skip_next_decorator_refresh = skip_refresh
 	var target : BehaviorNode = _current_node
 	target.apply_decorator_snapshot(next_dec)
 	if graph_edit != null:
@@ -381,89 +424,61 @@ func _on_decorator_type_selected(idx: int) -> void:
 	fresh.merge(BehaviorNode.DECORATOR_DEFAULTS.get(dec_type, {}), true)
 	_commit_decorator(fresh)
 
-func _set_decorator_field_undoable(field: String, value: Variant) -> void:
+func _on_condition_key_selected(idx: int) -> void:
+	_set_decorator_field_undoable(&"" if idx <= 0 else StringName(condition_key_option.get_item_text(idx)), "blackboard_key")
+
+func _set_decorator_field_undoable(value: Variant, field: String) -> void:
 	if _current_node == null:
 		return
 	var next_dec : Dictionary = _current_node.decorator.duplicate(true)
 	next_dec[field] = value
-	_commit_decorator(next_dec, field != "variant")
+	_commit_decorator(next_dec)
+
+func _sync_spin(spin: SpinBox, val: float) -> void:
+	if not is_equal_approx(spin.value, val):
+		spin.set_value_no_signal(val)
 
 func _refresh_decorator() -> void:
-	if _skip_next_decorator_refresh:
-		_skip_next_decorator_refresh = false
-		return
-	if _decorator_section == null:
-		return
 	if _current_node == null or not _current_node.supports_decorator():
-		_decorator_section.hide()
+		decorator_section.hide()
 		return
-	_decorator_section.show()
+	decorator_section.show()
 	var dec : Dictionary = _current_node.decorator
 	var dec_type : String = String(dec.get("type", "none"))
-	_decorator_type_option.select(maxi(0, DECORATOR_TYPES.find(dec_type)))
-	BG.clear_children(_decorator_fields)
+	decorator_type_option.select(maxi(0, DECORATOR_TYPES.find(dec_type)))
+	for child in decorator_fields.get_children():
+		child.visible = child.name.to_snake_case() == dec_type + "_fields"
 
 	match dec_type:
 		"force":
-			_add_dec_option("Result", "variant", ["Success", "Failure"], int(dec.get("variant", 0)))
+			force_variant_option.select(clampi(int(dec.get("variant", 0)), 0, force_variant_option.item_count - 1))
 		"repeater":
-			var variant : int = int(dec.get("variant", 0))
-			_add_dec_option("Mode", "variant", ["Times", "Until Success", "Until Failure"], variant)
-			if variant == 0:
-				_add_dec_spin("Count (0=inf)", "count", float(dec.get("count", 3)), true)
-			else:
-				_add_dec_spin("Timeout (s)", "timeout", float(dec.get("timeout", 0.0)), false)
-			_add_dec_spin("Delay (s)", "between_delay", float(dec.get("between_delay", 0.0)), false)
+			var variant : int = clampi(int(dec.get("variant", 0)), 0, repeater_variant_option.item_count - 1)
+			repeater_variant_option.select(variant)
+			repeater_count_row.visible = variant == 0
+			repeater_timeout_row.visible = variant != 0
+			_sync_spin(repeater_count_spin, float(dec.get("count", 3)))
+			_sync_spin(repeater_timeout_spin, float(dec.get("timeout", 0.0)))
+			_sync_spin(repeater_delay_spin, float(dec.get("between_delay", 0.0)))
 		"time_limit":
-			_add_dec_spin("Seconds", "seconds", float(dec.get("seconds", 5.0)), false)
-			_add_dec_option("On Timeout", "on_timeout", ["Abort", "Let Run"], int(dec.get("on_timeout", 0)))
+			_sync_spin(time_limit_seconds_spin, float(dec.get("seconds", 5.0)))
+			time_limit_on_timeout_option.select(clampi(int(dec.get("on_timeout", 0)), 0, time_limit_on_timeout_option.item_count - 1))
 		"cooldown":
-			_add_dec_spin("Seconds", "seconds", float(dec.get("seconds", 2.0)), false)
-			_add_dec_option("Mode", "cooldown_mode", ["Always", "On Success"], int(dec.get("cooldown_mode", 0)))
+			_sync_spin(cooldown_seconds_spin, float(dec.get("seconds", 2.0)))
+			cooldown_mode_option.select(clampi(int(dec.get("cooldown_mode", 0)), 0, cooldown_mode_option.item_count - 1))
 		"delay":
-			_add_dec_spin("Seconds", "seconds", float(dec.get("seconds", 1.0)), false)
-			_add_dec_option("Mode", "delay_mode", ["Before", "After"], int(dec.get("delay_mode", 0)))
+			_sync_spin(delay_seconds_spin, float(dec.get("seconds", 1.0)))
+			delay_mode_option.select(clampi(int(dec.get("delay_mode", 0)), 0, delay_mode_option.item_count - 1))
 		"condition":
-			var keys : PackedStringArray = ["(none)"]
+			condition_key_option.clear()
+			condition_key_option.add_item("(none)")
+			var cur_key : String = String(dec.get("blackboard_key", &""))
+			var sel : int = 0
 			for v in _blackboard:
 				if v != null and typeof(v.value) == TYPE_BOOL and v.name != &"":
-					keys.append(String(v.name))
-			var cur_key : String = String(dec.get("blackboard_key", &""))
-			var sel : int = maxi(0, keys.find(cur_key))
-			var opt := OptionButton.new()
-			for k in keys:
-				opt.add_item(k)
-			opt.select(sel)
-			opt.item_selected.connect(func(i: int): _set_decorator_field_undoable("blackboard_key", &"" if i == 0 else StringName(keys[i])))
-			_add_dec_row("Variable", opt)
-			_add_dec_option("Expected", "condition_expected", ["True", "False"], int(dec.get("condition_expected", 0)))
-
-func _add_dec_row(label_text: String, ctrl: Control) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	var lbl := Label.new()
-	lbl.text = label_text
-	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ctrl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(lbl)
-	row.add_child(ctrl)
-	_decorator_fields.add_child(row)
-
-func _add_dec_spin(label_text: String, field: String, value: float, is_int: bool) -> void:
-	var spin := SpinBox.new()
-	spin.min_value = 0.0
-	spin.max_value = 9999.0
-	spin.step = 1.0 if is_int else 0.1
-	spin.allow_greater = true
-	spin.rounded = is_int
-	spin.value = value
-	spin.value_changed.connect(func(v: float): _set_decorator_field_undoable(field, int(v) if is_int else v))
-	_add_dec_row(label_text, spin)
-
-func _add_dec_option(label_text: String, field: String, items: PackedStringArray, selected_idx: int) -> void:
-	var opt := OptionButton.new()
-	for item in items:
-		opt.add_item(item)
-	opt.select(clampi(selected_idx, 0, maxi(0, items.size() - 1)))
-	opt.item_selected.connect(func(i: int): _set_decorator_field_undoable(field, i))
-	_add_dec_row(label_text, opt)
+					var key_name : String = String(v.name)
+					condition_key_option.add_item(key_name)
+					if key_name == cur_key:
+						sel = condition_key_option.item_count - 1
+			condition_key_option.select(sel)
+			condition_expected_option.select(clampi(int(dec.get("condition_expected", 0)), 0, condition_expected_option.item_count - 1))

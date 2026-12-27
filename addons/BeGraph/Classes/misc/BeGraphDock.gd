@@ -24,7 +24,6 @@ extends PanelContainer
 ## Button that opens a file dialog to save [member loaded_graph] to a new path.
 @onready var save_as_button: Button = %SaveAsButton
 
-@onready var info_button: Button = %InfoButton
 ## The [BehaviorGraphEdit] instance used to visually edit [member loaded_graph].
 @onready var graph_edit: BehaviorGraphEdit = %GraphEdit
 
@@ -48,10 +47,9 @@ var _breadcrumb_bar : HBoxContainer = null
 ## Connects [member edit_button] to [method edit_graph].
 func _ready() -> void:
 	edit_button.pressed.connect(edit_graph)
-	info_button.pressed.connect(func(): info_panel.visible = info_button.button_pressed)
 	graph_edit.selected_node_changed.connect(_on_selected_node_changed)
-	graph_edit.inspect_node_requested.connect(func(_n): info_button.button_pressed = true; info_panel.visible = true)
-	graph_edit.toggle_info_panel_requested.connect(func(): info_button.button_pressed = not info_button.button_pressed; info_panel.visible = info_button.button_pressed)
+	graph_edit.inspect_node_requested.connect(func(_n): info_panel.set_expanded(true))
+	graph_edit.toggle_info_panel_requested.connect(info_panel.toggle_expanded)
 	graph_edit.graph_modified.connect(_mark_dirty)
 	graph_edit.graph_modified.connect(info_panel.refresh_graph_state)
 	info_panel.graph_edit = graph_edit
