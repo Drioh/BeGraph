@@ -7,7 +7,7 @@ const DISPLAY_INFO : String = "Interpolates a property on a target node to a new
 
 @export var node : NodePath = NodePath("")
 @export var property : String = ""
-@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT) var target_value : Variant = null
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT) var value : Variant = null
 @export var duration : float = 1.0
 
 var _tween : Tween = null
@@ -19,7 +19,7 @@ func on_start() -> void:
 		return
 		
 	_tween = target.create_tween()
-	_tween.tween_property(target, eval(&"property"), eval(&"target_value"), eval(&"duration") as float)
+	_tween.tween_property(target, eval(&"property"), eval(&"value"), eval(&"duration") as float)
 
 func tick(_delta: float) -> Status:
 	if _tween != null and _tween.is_running():
@@ -31,7 +31,7 @@ func on_end(_status: Status) -> void:
 		_tween.kill()
 	_tween = null
 
-func set_instruction() -> String: return "Tween {node}'s {property} to {target_value} over {duration}s"
+func set_instruction() -> String: return "Tween {node}'s {property} to {value} over {duration}s"
 func set_node_category() -> String: return "action_node"
 func set_input() -> bool: return true
 func set_output() -> bool: return true

@@ -5,16 +5,16 @@ const DISPLAY_NAME : String = "Check Camera Current"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
 const DISPLAY_INFO : String = "Checks whether a Camera2D or Camera3D node is currently active."
 
-@export_node_path("Camera2D", "Camera3D") var node : NodePath = NodePath("")
+@export_node_path("Camera2D", "Camera3D") var camera : NodePath = NodePath("")
 
 var _target : Node = null
 
 func on_start() -> void:
-	_target = eval(&"node", true)
+	_target = eval(&"camera", true)
 
 func on_blackboard_property_changed(key: StringName) -> void:
-	if key == get_blackboard_key(&"node"):
-		_target = eval(&"node", true)
+	if key == get_blackboard_key(&"camera"):
+		_target = eval(&"camera", true)
 
 func tick(delta: float) -> Status:
 	if _target == null or not is_instance_valid(_target) or not (_target is Camera2D or _target is Camera3D):
@@ -26,7 +26,7 @@ func tick(delta: float) -> Status:
 func on_end(_status: Status) -> void:
 	_target = null
 
-func set_instruction() -> String: return "Check if {node} is current"
+func set_instruction() -> String: return "Check if {camera} is current"
 func set_node_category() -> String: return "control_flow_node"
 func set_input() -> bool: return true
 func set_output() -> bool: return false

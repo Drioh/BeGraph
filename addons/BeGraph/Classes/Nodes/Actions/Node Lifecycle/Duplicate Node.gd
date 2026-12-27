@@ -7,7 +7,7 @@ const DISPLAY_INFO : String = "Duplicates a node and adds it to parent or as a s
 
 @export var node : NodePath = NodePath("")
 @export var parent : NodePath = NodePath("")
-@export var return_blackboard_key : StringName = &""
+@export var blackboard_key : StringName = &""
 
 func tick(_delta: float) -> Status:
 	var source := eval(&"node", true)
@@ -24,7 +24,7 @@ func tick(_delta: float) -> Status:
 	var dup : Node = source.duplicate()
 	parent_node.add_child(dup)
 	
-	var ret_key : StringName = eval(&"return_blackboard_key")
+	var ret_key : StringName = eval(&"blackboard_key")
 	if ret_key != &"":
 		var graph := get_graph()
 		if graph != null:

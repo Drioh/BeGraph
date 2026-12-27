@@ -6,7 +6,7 @@ const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Starts an existing Timer node and waits until it times out."
 
 @export_node_path("Timer") var timer : NodePath = NodePath("")
-@export var wait_time : float = 1.0
+@export var duration : float = 1.0
 
 var _timer_ref : Timer
 var _fired : bool = false
@@ -21,7 +21,7 @@ func on_start() -> void:
 	if not _timer_ref.timeout.is_connected(_on_timeout):
 		_timer_ref.timeout.connect(_on_timeout, CONNECT_ONE_SHOT)
 		
-	_timer_ref.wait_time = maxf(eval(&"wait_time") as float, 0.001)
+	_timer_ref.wait_time = maxf(eval(&"duration") as float, 0.001)
 	_timer_ref.one_shot = true
 	_timer_ref.start()
 
@@ -40,7 +40,7 @@ func on_end(_status: Status) -> void:
 		_timer_ref.stop()
 	_timer_ref = null
 
-func set_instruction() -> String: return "Wait for {timer} ({wait_time}s)"
+func set_instruction() -> String: return "Wait for {timer} ({duration}s)"
 func set_node_category() -> String: return "action_node"
 func set_input() -> bool: return true
 func set_output() -> bool: return true

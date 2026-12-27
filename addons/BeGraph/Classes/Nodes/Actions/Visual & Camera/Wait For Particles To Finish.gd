@@ -5,14 +5,14 @@ const DISPLAY_NAME : String = "Wait For Particles To Finish"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Waits until a particle system node finishes emitting."
 
-@export_node_path("GPUParticles2D", "GPUParticles3D", "CPUParticles2D", "CPUParticles3D") var node : NodePath = NodePath("")
+@export_node_path("GPUParticles2D", "GPUParticles3D", "CPUParticles2D", "CPUParticles3D") var particles : NodePath = NodePath("")
 
 var _emitter : Node = null
 var _finished : bool = false
 
 func on_start() -> void:
 	_finished = false
-	_emitter = eval(&"node", true)
+	_emitter = eval(&"particles", true)
 	if _emitter == null or not _is_particle_emitter(_emitter):
 		abort("couldn't resolve particle emitter")
 		return
@@ -37,7 +37,7 @@ func on_end(_status: Status) -> void:
 			_emitter.finished.disconnect(_on_finished)
 	_emitter = null
 
-func set_instruction() -> String: return "Wait for {node} to finish emitting"
+func set_instruction() -> String: return "Wait for {particles} to finish emitting"
 func set_node_category() -> String: return "action_node"
 func set_input() -> bool: return true
 func set_output() -> bool: return true

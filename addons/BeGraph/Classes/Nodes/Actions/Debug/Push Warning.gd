@@ -5,13 +5,13 @@ const DISPLAY_NAME : String = "Push Warning"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Pushes a warning message to the Godot debugger console."
 
-@export var message : String = ""
+@export var text : String = ""
 
 func tick(_delta: float) -> Status:
-	push_warning(str(eval(&"message")))
+	push_warning(str(eval(&"text")))
 	return Status.SUCCESS
 
-func set_instruction() -> String: return "Push Warning: {message}"
+func set_instruction() -> String: return "Push Warning: {text}"
 func set_node_category() -> String: return "action_node"
 func set_input() -> bool: return true
 func set_output() -> bool: return true

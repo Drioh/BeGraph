@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "AnimatedSprite Play"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Plays an animation on an AnimatedSprite2D or AnimatedSprite3D node, optionally waiting for it to finish."
 
-@export_node_path("AnimatedSprite2D", "AnimatedSprite3D") var node : NodePath = NodePath("")
+@export_node_path("AnimatedSprite2D", "AnimatedSprite3D") var animator : NodePath = NodePath("")
 @export var animation : StringName = &""
 @export var speed : float = 1.0
 @export var backwards : bool = false
@@ -14,7 +14,7 @@ const DISPLAY_INFO : String = "Plays an animation on an AnimatedSprite2D or Anim
 var _sprite_ref : Node
 
 func on_start() -> void:
-	_sprite_ref = eval(&"node", true)
+	_sprite_ref = eval(&"animator", true)
 	if not (_sprite_ref is AnimatedSprite2D or _sprite_ref is AnimatedSprite3D):
 		abort("couldn't resolve AnimatedSprite2D/3D")
 		return
@@ -38,7 +38,7 @@ func tick(_delta: float) -> Status:
 func on_end(_status: Status) -> void:
 	_sprite_ref = null
 
-func set_instruction() -> String: return "Play {animation} on {node} at speed {speed}"
+func set_instruction() -> String: return "Play {animation} on {animator} at speed {speed}"
 func set_node_category() -> String: return "action_node"
 func set_input() -> bool: return true
 func set_output() -> bool: return true

@@ -3,16 +3,16 @@ extends BehaviorNode
 
 const DISPLAY_NAME : String = "Play Sound"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
-const DISPLAY_INFO : String = "Plays {player} (AudioStreamPlayer) at the given {volume_db} and {pitch_scale}.\n\nReturns RUNNING while playing and SUCCESS once playback ends; fails if {player} cannot be resolved."
+const DISPLAY_INFO : String = "Plays {audio} (AudioStreamPlayer) at the given {volume_db} and {pitch_scale}.\n\nReturns RUNNING while playing and SUCCESS once playback ends; fails if {audio} cannot be resolved."
 
-@export_node_path("AudioStreamPlayer") var player : NodePath = ^""
+@export_node_path("AudioStreamPlayer") var audio : NodePath = ^""
 @export var volume_db : float = 0.0
 @export var pitch_scale : float = 1.0
 
 var _audio_player : AudioStreamPlayer
 
 func on_start() -> void:
-	_audio_player = eval(&"player", true) as AudioStreamPlayer
+	_audio_player = eval(&"audio", true) as AudioStreamPlayer
 	if _audio_player == null:
 		abort("couldn't resolve AudioStreamPlayer")
 		return
@@ -33,7 +33,7 @@ func on_end(status: Status) -> void:
 		_audio_player.stop()
 	_audio_player = null
 
-func set_instruction() -> String: return "Play sound on {player} (vol {volume_db} db, pitch {pitch_scale})"
+func set_instruction() -> String: return "Play sound on {audio} (vol {volume_db} db, pitch {pitch_scale})"
 func set_node_category() -> String: return "action_node"
 func set_input() -> bool: return true
 func set_output() -> bool: return true

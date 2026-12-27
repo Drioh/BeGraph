@@ -7,14 +7,14 @@ const DISPLAY_INFO : String = "Spawns a projectile scene towards a target (Node/
 
 @export_file("*.tscn", "*.scn") var scene_path : String = ""
 @export var parent : NodePath = NodePath("")
-@export var origin : NodePath = NodePath("")
+@export var node : NodePath = NodePath("")
 @export var offset : Vector3 = Vector3.ZERO
 @export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT) var target : Variant = null
 @export var direction : Vector3 = Vector3.RIGHT
 @export var speed : float = 400.0
 @export var relative_to_origin : bool = true
 @export var lifetime : float = 0.0
-@export var variable_name : StringName = &""
+@export var blackboard_key : StringName = &""
 
 var _cached_target_node : Node = null
 var _cached_target_pos : Variant = null
@@ -37,7 +37,7 @@ func tick(_delta: float) -> Status:
 	if parent_node == null:
 		return abort("couldn't resolve parent node")
 		
-	var origin_node : Node = eval(&"origin", true)
+	var origin_node : Node = eval(&"node", true)
 	if origin_node == null:
 		var agent := get_agent()
 		if agent != null and "actor" in agent:
@@ -105,7 +105,7 @@ func tick(_delta: float) -> Status:
 	if life > 0.0:
 		instance.get_tree().create_timer(life).timeout.connect(instance.queue_free)
 
-	var var_name : StringName = eval(&"variable_name") as StringName
+	var var_name : StringName = eval(&"blackboard_key") as StringName
 	if var_name != &"":
 		var graph := get_graph()
 		if graph != null:
@@ -138,7 +138,7 @@ func _get_target_position() -> Variant:
 			return _cached_target_node.global_position
 	return _cached_target_pos
 
-func set_instruction() -> String: return "Spawn {scene_path} from {origin} (target: {target})"
+func set_instruction() -> String: return "Spawn {scene_path} from {node} (target: {target})"
 func set_node_category() -> String: return "action_node"
 func set_input() -> bool: return true
 func set_output() -> bool: return true

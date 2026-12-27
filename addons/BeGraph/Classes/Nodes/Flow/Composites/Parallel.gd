@@ -8,7 +8,7 @@ const DISPLAY_INFO : String = "Ticks every successor on the same tick."
 enum Mode { THRESHOLD, ALL }
 
 @export var mode : Mode = Mode.THRESHOLD
-@export var required_successes : int = 1
+@export var threshold : int = 1
 
 var _finished_children : Dictionary = {}
 
@@ -33,7 +33,7 @@ func _abort_remaining_children() -> void:
 
 func tick(delta: float) -> Status:
 	var current_mode : Mode = eval(&"mode") as Mode
-	var required : int = _next_ref.size() if current_mode == Mode.ALL else eval(&"required_successes") as int
+	var required : int = _next_ref.size() if current_mode == Mode.ALL else eval(&"threshold") as int
 	var successes : int = 0
 	var failures : int = 0
 	

@@ -10,7 +10,6 @@ config_version=5
 
 [BeGraph]
 
-general_settings/custom_nodes_paths=PackedStringArray("res://Additional Nodes/")
 general_settings/runtime_debug_overlay_enabled=true
 general_settings/custom_categories=PackedStringArray("combat", "navigation")
 colors/node_colors/comment_node/border=Color(0.7882353, 0.5647059, 0.27058825, 1)

@@ -3,9 +3,9 @@ extends BehaviorNode
 
 const DISPLAY_NAME : String = "Cooldown"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
-const DISPLAY_INFO : String = "Ticks its successor normally, but returns FAILURE immediately for {seconds}s after it last stopped running."
+const DISPLAY_INFO : String = "Ticks its successor normally, but returns FAILURE immediately for {duration}s after it last stopped running."
 
-@export var seconds : float = 2.0
+@export var duration : float = 2.0
 
 var _cooldown_remaining : float = -1.0
 
@@ -24,11 +24,11 @@ func tick(delta: float) -> Status:
 		
 	var status : Status = tick_next(delta)
 	if status != Status.RUNNING:
-		_cooldown_remaining = eval(&"seconds") as float
+		_cooldown_remaining = eval(&"duration") as float
 		
 	return status
 
-func set_instruction() -> String: return "Cooldown {seconds}s"
+func set_instruction() -> String: return "Cooldown {duration}s"
 func set_node_category() -> String: return "control_flow_node"
 func set_input() -> bool: return true
 func set_output() -> bool: return true

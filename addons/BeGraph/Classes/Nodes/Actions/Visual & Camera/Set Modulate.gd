@@ -8,7 +8,7 @@ const DISPLAY_INFO : String = "Sets the modulate or self_modulate color of a Can
 enum Target { MODULATE, SELF_MODULATE }
 
 @export_node_path("CanvasItem") var node : NodePath = NodePath("")
-@export var target_property : Target = Target.MODULATE
+@export var mode : Target = Target.MODULATE
 @export var color : Color = Color.WHITE
 
 func tick(_delta: float) -> Status:
@@ -17,14 +17,14 @@ func tick(_delta: float) -> Status:
 		return abort("couldn't resolve CanvasItem")
 		
 	var c : Color = eval(&"color") as Color
-	if (eval(&"target_property") as Target) == Target.SELF_MODULATE:
+	if (eval(&"mode") as Target) == Target.SELF_MODULATE:
 		target.self_modulate = c
 	else:
 		target.modulate = c
 		
 	return Status.SUCCESS
 
-func set_instruction() -> String: return "Set {node}'s {target_property} to {color}"
+func set_instruction() -> String: return "Set {node}'s {mode} to {color}"
 func set_node_category() -> String: return "action_node"
 func set_input() -> bool: return true
 func set_output() -> bool: return true

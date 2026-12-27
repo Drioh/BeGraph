@@ -5,7 +5,7 @@ const DISPLAY_NAME : String = "Screen Shake"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Applies a screen shake effect to a Camera2D or Camera3D node for the given duration."
 
-@export_node_path("Camera2D", "Camera3D") var node : NodePath = NodePath("")
+@export_node_path("Camera2D", "Camera3D") var camera : NodePath = NodePath("")
 @export var strength : float = 10.0
 @export var duration : float = 0.3
 
@@ -14,7 +14,7 @@ var _tween : Tween = null
 var _base_offset : Vector2 = Vector2.ZERO
 
 func on_start() -> void:
-	_camera = eval(&"node", true)
+	_camera = eval(&"camera", true)
 	if not (_camera is Camera2D or _camera is Camera3D):
 		abort("couldn't resolve a camera")
 		return
@@ -52,7 +52,7 @@ func _write_offset(offset : Vector2) -> void:
 	if _camera is Camera2D: _camera.offset = offset
 	else: _camera.h_offset = offset.x; _camera.v_offset = offset.y
 
-func set_instruction() -> String: return "Shake {node} (strength {strength}) for {duration}s"
+func set_instruction() -> String: return "Shake {camera} (strength {strength}) for {duration}s"
 func set_node_category() -> String: return "action_node"
 func set_input() -> bool: return true
 func set_output() -> bool: return true

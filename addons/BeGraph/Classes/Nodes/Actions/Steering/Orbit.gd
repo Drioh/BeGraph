@@ -8,7 +8,7 @@ const DISPLAY_INFO : String = "Orbits a node around a target center point or nod
 enum Axis3D { Y, X, Z }
 
 @export_node_path("Node2D", "Node3D") var node : NodePath = NodePath("")
-@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT) var center : Variant = null
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT) var target : Variant = null
 @export var radius : float = 100.0
 @export var angular_speed : float = 90.0
 @export var duration : float = 0.0
@@ -26,8 +26,8 @@ func on_start() -> void:
 		abort("couldn't resolve node to orbit")
 		return
 		
-	var raw = eval(&"center")
-	_center_ref = eval(&"center", true) if (raw is NodePath or raw is String) else null
+	var raw = eval(&"target")
+	_center_ref = eval(&"target", true) if (raw is NodePath or raw is String) else null
 	
 	var c_pos = _resolve_center_pos()
 	if c_pos != null:
@@ -77,10 +77,10 @@ func on_end(_status: Status) -> void:
 func _resolve_center_pos() -> Variant:
 	if _center_ref != null and is_instance_valid(_center_ref):
 		return _get_position(_center_ref)
-	var raw = eval(&"center")
+	var raw = eval(&"target")
 	if raw is Vector3: return raw
 	if raw is Vector2: return Vector3(raw.x, raw.y, 0.0)
-	var n : Node = eval(&"center", true)
+	var n : Node = eval(&"target", true)
 	return _get_position(n) if n != null else null
 
 func _get_position(n: Node) -> Vector3:
@@ -92,7 +92,7 @@ func _set_position(n: Node, pos: Vector3) -> void:
 	if n is Node2D: n.global_position = Vector2(pos.x, pos.y)
 	elif n is Node3D: n.global_position = pos
 
-func set_instruction() -> String: return "Orbit {node} around {center} (radius: {radius})"
+func set_instruction() -> String: return "Orbit {node} around {target} (radius: {radius})"
 func set_node_category() -> String: return "action_node"
 func set_input() -> bool: return true
 func set_output() -> bool: return true

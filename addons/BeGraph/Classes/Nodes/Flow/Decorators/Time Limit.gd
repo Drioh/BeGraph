@@ -3,9 +3,9 @@ extends BehaviorNode
 
 const DISPLAY_NAME : String = "Time Limit"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
-const DISPLAY_INFO : String = "Ticks its successor, but forces FAILURE if it hasn't finished within {seconds}s."
+const DISPLAY_INFO : String = "Ticks its successor, but forces FAILURE if it hasn't finished within {duration}s."
 
-@export var seconds : float = 5.0
+@export var duration : float = 5.0
 
 var _elapsed : float = 0.0
 
@@ -23,7 +23,7 @@ func tick(delta: float) -> Status:
 		return Status.FAILURE
 		
 	_elapsed += delta
-	if _elapsed >= (eval(&"seconds") as float):
+	if _elapsed >= (eval(&"duration") as float):
 		_elapsed = 0.0
 		return Status.FAILURE
 		
@@ -33,7 +33,7 @@ func tick(delta: float) -> Status:
 		
 	return status
 
-func set_instruction() -> String: return "Time Limit {seconds}s"
+func set_instruction() -> String: return "Time Limit {duration}s"
 func set_node_category() -> String: return "control_flow_node"
 func set_input() -> bool: return true
 func set_output() -> bool: return true

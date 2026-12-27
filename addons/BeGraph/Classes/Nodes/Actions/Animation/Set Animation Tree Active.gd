@@ -7,11 +7,11 @@ const DISPLAY_INFO : String = "Sets the active state of an AnimationTree (On, Of
 
 enum Mode { ON, OFF, TOGGLE }
 
-@export_node_path("AnimationTree") var node : NodePath = NodePath("")
+@export_node_path("AnimationTree") var anim_tree : NodePath = NodePath("")
 @export var mode : Mode = Mode.ON
 
 func tick(_delta: float) -> Status:
-	var target := eval(&"node", true) as AnimationTree
+	var target := eval(&"anim_tree", true) as AnimationTree
 	if target == null:
 		return abort("couldn't resolve AnimationTree")
 		
@@ -22,7 +22,7 @@ func tick(_delta: float) -> Status:
 		
 	return Status.SUCCESS
 
-func set_instruction() -> String: return "Set {node}'s tree: {mode}"
+func set_instruction() -> String: return "Set {anim_tree}'s tree: {mode}"
 func set_node_category() -> String: return "action_node"
 func set_input() -> bool: return true
 func set_output() -> bool: return true

@@ -3,10 +3,10 @@ extends BehaviorNode
 
 const DISPLAY_NAME : String = "Jump"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
-const DISPLAY_INFO : String = "Applies vertical velocity to {node} (CharacterBody2D/3D) using {jump_height} and gravity.\n\nReturns RUNNING while in the air and SUCCESS upon landing; fails if {node} is not grounded."
+const DISPLAY_INFO : String = "Applies vertical velocity to {node} (CharacterBody2D/3D) using {height} and gravity.\n\nReturns RUNNING while in the air and SUCCESS upon landing; fails if {node} is not grounded."
 
 @export_node_path("CharacterBody2D", "CharacterBody3D") var node : NodePath = NodePath("")
-@export var jump_height : float = 100.0
+@export var height : float = 100.0
 @export var wait_for_landing : bool = true
 @export var custom_gravity : float = -1.0
 
@@ -25,7 +25,7 @@ func on_start() -> void:
 		abort("character body is not on floor")
 		return
 		
-	var h : float = eval(&"jump_height") as float
+	var h : float = eval(&"height") as float
 	var g : float = _resolve_gravity(_body_ref is CharacterBody3D)
 	var vy : float = sqrt(2.0 * g * h)
 	
@@ -63,7 +63,7 @@ func _resolve_gravity(in_3d: bool) -> float:
 	var setting : String = "physics/3d/default_gravity" if in_3d else "physics/2d/default_gravity"
 	return float(ProjectSettings.get_setting(setting))
 
-func set_instruction() -> String: return "Jump {node} (height: {jump_height})"
+func set_instruction() -> String: return "Jump {node} (height: {height})"
 func set_node_category() -> String: return "action_node"
 func set_input() -> bool: return true
 func set_output() -> bool: return true

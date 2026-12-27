@@ -6,7 +6,7 @@ const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
 const DISPLAY_INFO : String = "Navigates a node towards a target position using a NavigationAgent2D or NavigationAgent3D."
 
 @export var node : NodePath = NodePath("")
-@export var navigation_agent : NodePath = NodePath("")
+@export var nav_agent : NodePath = NodePath("")
 @export var target : NodePath = NodePath("")
 @export var speed : float = 100.0
 
@@ -16,7 +16,7 @@ var _agent : Node
 
 func on_start() -> void:
 	_node = eval(&"node", true)
-	_agent = eval(&"navigation_agent", true)
+	_agent = eval(&"nav_agent", true)
 	_target_node = eval(&"target", true)
 
 	if _node == null or _agent == null or not is_instance_valid(_node) or not is_instance_valid(_agent):

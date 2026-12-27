@@ -3,10 +3,10 @@ extends BehaviorNode
 
 const DISPLAY_NAME : String = "Destroy Node"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
-const DISPLAY_INFO : String = "Destroys {node} by calling queue_free(). If {clear_blackboard_key} is set, also clears the blackboard variable holding the reference."
+const DISPLAY_INFO : String = "Destroys {node} by calling queue_free(). If {blackboard_key} is set, also clears the blackboard variable holding the reference."
 
 @export var node : NodePath = NodePath("")
-@export var clear_blackboard_key : StringName = &""
+@export var blackboard_key : StringName = &""
 
 func tick(_delta: float) -> Status:
 	var target := eval(&"node", true)
@@ -15,7 +15,7 @@ func tick(_delta: float) -> Status:
 
 	target.queue_free()
 
-	var bb_key : StringName = eval(&"clear_blackboard_key")
+	var bb_key : StringName = eval(&"blackboard_key")
 	if bb_key != &"":
 		var graph := get_graph()
 		if graph != null and graph.get_blackboard_property(bb_key) != null:

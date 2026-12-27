@@ -7,7 +7,7 @@ const DISPLAY_INFO : String = "Moves a node towards a target position or node an
 
 @export_node_path("Node2D", "Node3D") var node : NodePath = NodePath("")
 @export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT) var target : Variant = null
-@export var max_speed : float = 200.0
+@export var speed : float = 200.0
 @export var slow_radius : float = 100.0
 @export var target_radius : float = 10.0
 
@@ -39,7 +39,7 @@ func tick(delta: float) -> Status:
 		_set_position(_node_ref, dest)
 		return Status.SUCCESS
 		
-	var max_s : float = eval(&"max_speed") as float
+	var max_s : float = eval(&"speed") as float
 	var slow_r : float = maxf(eval(&"slow_radius") as float, 0.001)
 	var desired_speed : float = max_s if dist > slow_r else max_s * (dist / slow_r)
 	var step : float = minf(desired_speed * delta, dist)

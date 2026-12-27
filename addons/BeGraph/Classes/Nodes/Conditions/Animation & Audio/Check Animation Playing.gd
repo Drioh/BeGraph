@@ -5,17 +5,17 @@ const DISPLAY_NAME : String = "Check Animation Playing"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/control_flow_node_icon.svg"
 const DISPLAY_INFO : String = "Checks whether an AnimationPlayer or AnimatedSprite is currently playing an animation (optionally matching a specific animation name)."
 
-@export_node_path("AnimationPlayer", "AnimatedSprite2D", "AnimatedSprite3D") var node : NodePath = NodePath("")
+@export_node_path("AnimationPlayer", "AnimatedSprite2D", "AnimatedSprite3D") var animator : NodePath = NodePath("")
 @export var animation : StringName = &""
 
 var _target : Node = null
 
 func on_start() -> void:
-	_target = eval(&"node", true)
+	_target = eval(&"animator", true)
 
 func on_blackboard_property_changed(key: StringName) -> void:
-	if key == get_blackboard_key(&"node"):
-		_target = eval(&"node", true)
+	if key == get_blackboard_key(&"animator"):
+		_target = eval(&"animator", true)
 
 func tick(delta: float) -> Status:
 	if _target == null or not is_instance_valid(_target):
@@ -42,7 +42,7 @@ func tick(delta: float) -> Status:
 func on_end(_status: Status) -> void:
 	_target = null
 
-func set_instruction() -> String: return "Check if {node} is playing {animation}"
+func set_instruction() -> String: return "Check if {animator} is playing {animation}"
 func set_node_category() -> String: return "control_flow_node"
 func set_input() -> bool: return true
 func set_output() -> bool: return false

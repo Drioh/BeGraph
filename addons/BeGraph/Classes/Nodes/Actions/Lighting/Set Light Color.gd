@@ -1,23 +1,23 @@
 @tool
 extends BehaviorNode
 
-const DISPLAY_NAME : String = "Set Light Energy"
+const DISPLAY_NAME : String = "Set Light Color"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
-const DISPLAY_INFO : String = "Sets the energy of a Light2D or Light3D node."
+const DISPLAY_INFO : String = "Sets the color of a Light2D or Light3D node."
 
-@export_node_path("Light2D", "Light3D") var node : NodePath = NodePath("")
-@export var energy : float = 1.0
+@export_node_path("Light2D", "Light3D") var light : NodePath = NodePath("")
+@export var color : Color = Color.WHITE
 
 func tick(_delta: float) -> Status:
-	var target :Node= eval(&"node", true)
+	var target :Node= eval(&"light", true)
 	if target == null or not (target is Light2D or target is Light3D):
 		return abort("couldn't resolve light node")
 		
-	var prop_name : String = "energy" if target is Light2D else "light_energy"
-	target.set(prop_name, eval(&"energy"))
+	var prop_name : String = "color" if target is Light2D else "light_color"
+	target.set(prop_name, eval(&"color"))
 	return Status.SUCCESS
 
-func set_instruction() -> String: return "Set {node}'s energy to {energy}"
+func set_instruction() -> String: return "Set {light}'s color to {color}"
 func set_node_category() -> String: return "action_node"
 func set_input() -> bool: return true
 func set_output() -> bool: return true

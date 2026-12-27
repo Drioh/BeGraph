@@ -7,7 +7,7 @@ const DISPLAY_INFO : String = "Instantiates a PackedScene and adds it to parent,
 
 @export_file("*.tscn", "*.scn") var scene_path : String = ""
 @export var parent : NodePath = NodePath("")
-@export var return_blackboard_key : StringName = &""
+@export var blackboard_key : StringName = &""
 
 func tick(_delta: float) -> Status:
 	var path : String = eval(&"scene_path")
@@ -27,7 +27,7 @@ func tick(_delta: float) -> Status:
 	var inst : Node = scene.instantiate()
 	parent_node.add_child(inst)
 	
-	var ret_key : StringName = eval(&"return_blackboard_key")
+	var ret_key : StringName = eval(&"blackboard_key")
 	if ret_key != &"":
 		var graph := get_graph()
 		if graph != null:

@@ -7,7 +7,7 @@ const DISPLAY_INFO : String = "Moves a node to maintain a desired distance (with
 
 @export_node_path("Node2D", "Node3D") var node : NodePath = NodePath("")
 @export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT) var target : Variant = null
-@export var target_distance : float = 200.0
+@export var distance : float = 200.0
 @export var tolerance : float = 20.0
 @export var speed : float = 100.0
 @export var duration : float = 0.0
@@ -37,7 +37,7 @@ func tick(delta: float) -> Status:
 	var current : Vector3 = _get_position(_node_ref)
 	var diff : Vector3 = current - (dest as Vector3)
 	var dist : float = diff.length()
-	var desired : float = eval(&"target_distance") as float
+	var desired : float = eval(&"distance") as float
 	var tol : float = eval(&"tolerance") as float
 	
 	if absf(dist - desired) <= tol:
@@ -81,7 +81,7 @@ func _random_dir(in_3d: bool) -> Vector3:
 	var angle : float = randf() * TAU
 	return Vector3(cos(angle), 0.0, sin(angle)) if in_3d else Vector3(cos(angle), sin(angle), 0.0)
 
-func set_instruction() -> String: return "Keep {target_distance} distance between {node} and {target}"
+func set_instruction() -> String: return "Keep {distance} distance between {node} and {target}"
 func set_node_category() -> String: return "action_node"
 func set_input() -> bool: return true
 func set_output() -> bool: return true

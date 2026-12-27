@@ -8,7 +8,7 @@ const DISPLAY_INFO : String = "Calls a method on target node and optionally stor
 @export var node : NodePath = NodePath("")
 @export var method : StringName = &""
 @export var arguments : Array = []
-@export var return_blackboard_key : StringName = &""
+@export var blackboard_key : StringName = &""
 
 func tick(_delta: float) -> Status:
 	var target := eval(&"node", true)
@@ -24,7 +24,7 @@ func tick(_delta: float) -> Status:
 	var args : Array = eval(&"arguments")
 	var result : Variant = target.callv(method_name, args)
 	
-	var ret_key : StringName = eval(&"return_blackboard_key")
+	var ret_key : StringName = eval(&"blackboard_key")
 	if ret_key != &"":
 		var graph := get_graph()
 		if graph != null:

@@ -3,12 +3,12 @@ extends BehaviorNode
 
 const DISPLAY_NAME : String = "Move"
 const DISPLAY_ICON : String = "res://addons/BeGraph/Icons/action_node_icon.svg"
-const DISPLAY_INFO : String = "Moves {node} towards {destination} (Node, Vector2 or Vector3) at {speed} or over {duration}, depending on {mode}. \n\nCan re-evaluate {destination} every frame ({calculate_destination_each_frame}) in order to have dynamic targets and optionally waits on arrival. \n\nReturns RUNNING while moving and SUCCESS on arrival; fails if {node} or {destination} can't be resolved."
+const DISPLAY_INFO : String = "Moves {node} towards {target} (Node, Vector2 or Vector3) at {speed} or over {duration}, depending on {mode}. \n\nCan re-evaluate {target} every frame ({moving_target}) in order to have dynamic targets and optionally waits on arrival. \n\nReturns RUNNING while moving and SUCCESS on arrival; fails if {node} or {target} can't be resolved."
 
 enum Mode { SPEED, DURATION }
 
 @export var node : NodePath = NodePath("")
-@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT) var destination : Variant = null
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT) var target : Variant = null
 @export var mode : Mode = Mode.SPEED
 @export var speed : float = 100.0
 @export var duration : float = 1.0
@@ -36,14 +36,14 @@ func on_start() -> void:
 	_changing_speed = eval(&"changing_speed") as bool
 	
 	_node = eval(&"node", true)
-	_destination = _resolve_destination_pos(eval(&"destination"))
+	_destination = _resolve_destination_pos(eval(&"target"))
 
 func tick(delta: float) -> Status:
 	if _node == null or not is_instance_valid(_node):
 		return abort("couldn't resolve node to move")
 	
 	if _moving_target:
-		_destination = _resolve_destination_pos(eval(&"destination"))
+		_destination = _resolve_destination_pos(eval(&"target"))
 	if _destination == null:
 		return abort("couldn't resolve destination to move towards")
 	
@@ -58,8 +58,8 @@ func on_end(_status: Status) -> void:
 	_elapsed = 0.0
 
 func on_blackboard_property_changed(key: StringName) -> void:
-	if key == get_blackboard_key(&"destination"):
-		_destination = _resolve_destination_pos(eval(&"destination"))
+	if key == get_blackboard_key(&"target"):
+		_destination = _resolve_destination_pos(eval(&"target"))
 
 func _resolve_destination_pos(raw_dest: Variant) -> Variant:
 	var is_coord : bool = raw_dest is Vector2 or raw_dest is Vector3
@@ -91,7 +91,7 @@ func _move_towards_destination(delta: float) -> bool:
 	return _node.global_position.distance_to(dest_pos) <= 0.001
 
 func set_instruction() -> String:
-	return "Move {node} to {destination} ({mode})"
+	return "Move {node} to {target} ({mode})"
 
 func set_node_category() -> String: 
 	return "action_node"
