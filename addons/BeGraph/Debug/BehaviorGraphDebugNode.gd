@@ -197,8 +197,10 @@ func _build_properties(properties: Array) -> void:
 func _add_property_row(property: Dictionary) -> void:
 	var item : TreeItem = properties_tree.create_item(properties_tree.get_root())
 	item.set_text(0, property["name"])
-	if Engine.is_editor_hint():
-		item.set_icon(0, EditorInterface.get_editor_theme().get_icon(type_string(property["type"]), "EditorIcons"))
+	if Engine.is_editor_hint() and Engine.has_singleton(&"EditorInterface"):
+		var theme := Engine.get_singleton(&"EditorInterface").call(&"get_editor_theme") as Theme
+		if theme != null:
+			item.set_icon(0, theme.get_icon(type_string(property["type"]), "EditorIcons"))
 	_write_property_value(item, property)
 	reset_size.call_deferred()
 

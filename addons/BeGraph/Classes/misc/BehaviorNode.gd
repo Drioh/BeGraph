@@ -697,7 +697,7 @@ func serialize_properties() -> Array:
 	for p : Dictionary in get_behavior_property_list():
 		var prop_name : StringName = StringName(p["name"])
 		var key : StringName = get_blackboard_key(prop_name)
-		var v : Variant = get(prop_name)
+		var v : Variant = eval(prop_name)
 		result.append({
 			"name": String(prop_name),
 			"type": p["type"],

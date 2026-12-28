@@ -35,6 +35,8 @@ corner_radius_top_right = 8
 corner_radius_bottom_right = 8
 corner_radius_bottom_left = 8
 
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_abuvf"]
+
 [sub_resource type="LabelSettings" id="LabelSettings_hdwr6"]
 font_size = 96
 
@@ -167,13 +169,25 @@ show_menu = false
 show_zoom_buttons = false
 script = ExtResource("4_5bs10")
 
-[node name="InfoPanel" parent="GraphContainer/GraphArea" unique_id=226918092 instance=ExtResource("10_grsls")]
+[node name="PanelContainer" type="PanelContainer" parent="GraphContainer/GraphArea" unique_id=193285376]
+layout_mode = 1
+anchors_preset = -1
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 12.0
+offset_top = 12.0
+offset_right = -12.0
+offset_bottom = -12.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxEmpty_abuvf")
+
+[node name="InfoPanel" parent="GraphContainer/GraphArea/PanelContainer" unique_id=226918092 instance=ExtResource("10_grsls")]
 unique_name_in_owner = true
-layout_mode = 0
-offset_left = 16.0
-offset_top = 16.0
-offset_right = 376.0
-offset_bottom = 456.0
+layout_mode = 2
+size_flags_horizontal = 8
+size_flags_vertical = 0
 
 [node name="IntroContainer" type="VBoxContainer" parent="." unique_id=659244635]
 unique_name_in_owner = true

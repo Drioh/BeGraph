@@ -282,3 +282,11 @@ func setup_runtime(agent: Node, source_graph: BehaviorGraph = null) -> void:
 				step._graph_ref = weakref(self)
 				if not step._blackboard_bindings.is_empty() and step.has_method(&"on_blackboard_property_changed"):
 					step._connect_blackboard_signals()
+
+## Disconnects runtime blackboard listeners and clears runtime caches so this duplicated graph can be freed even when bound to shared [BlackboardVariable]s.
+func teardown_runtime() -> void:
+	for variable in blackboard:
+		if variable != null:
+			BG.set_signal(variable.value_changed, _on_bb_value_changed.bind(variable.name), false)
+	_resolved_nodes_cache.clear()
+	_agent_ref = weakref(null)

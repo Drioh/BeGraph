@@ -281,8 +281,8 @@ static func format_condition_text(bn: BehaviorNode, raw: String) -> String:
 	return out
 
 static func _condition_label_for(gn: GraphNode, port_idx: int) -> String:
-	if gn is BehaviorGraphNodeBase:
-		var bn : BehaviorNode = (gn as BehaviorGraphNodeBase).node
+	if "node" in gn:
+		var bn := gn.get(&"node") as BehaviorNode
 		if bn == null or port_idx < 0 or port_idx >= bn.conditions.size():
 			return ""
 		return format_condition_text(bn, String(bn.conditions[port_idx].get("text", "")))
@@ -295,8 +295,8 @@ static func _condition_label_for(gn: GraphNode, port_idx: int) -> String:
 	return ""
 
 static func _condition_count_for(gn: GraphNode) -> int:
-	if gn is BehaviorGraphNodeBase:
-		var bn : BehaviorNode = (gn as BehaviorGraphNodeBase).node
+	if "node" in gn:
+		var bn := gn.get(&"node") as BehaviorNode
 		return bn.conditions.size() if bn != null else 0
 	if gn is BehaviorGraphDebugNode:
 		return (gn as BehaviorGraphDebugNode).condition_texts.size()
@@ -561,14 +561,14 @@ static func draw_wire_highlight(overlay: Control, wire_info: Dictionary) -> void
 	if pts.size() >= 2:
 		overlay.draw_polyline(pts, Color(0.45, 0.85, 1.0, 0.9), 4.0, true)
 
-## Computes an orientation-aware layered BFS layout map ({node_name -> Vector2}) for visible [BehaviorGraphNodeBase] children in [param graph_edit] (optionally restricted to [param only_nodes]).
+## Computes an orientation-aware layered BFS layout map ({node_name -> Vector2}) for visible graph nodes in [param graph_edit] (optionally restricted to [param only_nodes]).
 static func compute_auto_layout(graph_edit: GraphEdit, orientation: int, gap_main: float = 90.0, gap_cross: float = 50.0, only_nodes: Array[StringName] = []) -> Dictionary:
 	var gns : Dictionary[StringName, GraphNode] = {}
 	var in_deg : Dictionary[StringName, int] = {}
 	var adj : Dictionary[StringName, Array] = {}
 	for child in graph_edit.get_children():
-		var gn := child as BehaviorGraphNodeBase
-		if gn == null or not gn.visible:
+		var gn := child as GraphNode
+		if gn == null or not gn.visible or not ("node" in gn):
 			continue
 		var n := StringName(gn.name)
 		if not only_nodes.is_empty() and not only_nodes.has(n):
@@ -590,7 +590,7 @@ static func compute_auto_layout(graph_edit: GraphEdit, orientation: int, gap_mai
 	var depth : Dictionary[StringName, int] = {}
 	var queue : Array[StringName] = []
 	for n in gns:
-		var bn : BehaviorNode = (gns[n] as BehaviorGraphNodeBase).node
+		var bn := gns[n].get(&"node") as BehaviorNode
 		if (bn != null and bn.is_starting_node) or in_deg[n] == 0:
 			depth[n] = 0
 			queue.append(n)

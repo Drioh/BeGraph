@@ -62,14 +62,30 @@ var starting_node: BehaviorNode = null
 ## [method Time.get_ticks_msec] timestamp of the last manual [method tick] call resolved with no explicit delta (i.e. called with the default [code]-1[/code]). Used by [method _resolve_delta] to compute a fallback per-tick delta for manual ticking; reset whenever an explicit delta is supplied instead, so switching back to delta-less ticking later doesn't report one huge elapsed gap.
 var _manual_tick_time : int = -1
 
-## Enables/disables [method Node._process] and [method Node._physics_process] based on [member enabled] and [member graph_process_mode].
+## Enables/disables [method Node._process] and [method Node._physics_process] based on [member enabled] and [member graph_process_mode] (always disabled in the editor).
 func _update_process_flags() -> void:
-	set_physics_process(enabled and graph_process_mode == ProcessThread.PHYSICS)
-	set_process(enabled and graph_process_mode == ProcessThread.IDLE)
+	var active : bool = enabled and not Engine.is_editor_hint()
+	set_physics_process(active and graph_process_mode == ProcessThread.PHYSICS)
+	set_process(active and graph_process_mode == ProcessThread.IDLE)
 
 func _exit_tree() -> void:
-	if Engine.is_editor_hint() and behavior_graph != null:
-		BG.set_signal(behavior_graph.changed, _on_behavior_graph_changed, false)
+	if Engine.is_editor_hint():
+		if behavior_graph != null:
+			BG.set_signal(behavior_graph.changed, _on_behavior_graph_changed, false)
+	elif is_queued_for_deletion():
+		_cleanup_runtime()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and not Engine.is_editor_hint():
+		_cleanup_runtime()
+
+func _cleanup_runtime() -> void:
+	if starting_node != null:
+		starting_node.abort_running()
+		starting_node = null
+	if _behavior_graph != null:
+		_behavior_graph.teardown_runtime()
+		_behavior_graph = null
 
 func _on_behavior_graph_changed() -> void:
 	notify_property_list_changed.call_deferred()
@@ -143,13 +159,15 @@ func _set(property: StringName, value: Variant) -> bool:
 	bb_props[property] = value
 	return true
 
-## At runtime (not in the editor), validates that both [member behavior_graph] and [member starting_node] are set; disables this node entirely ([constant Node.PROCESS_MODE_DISABLED]) and logs an error otherwise. Also registers this agent in [constant DEBUG_GROUP] so runtime tools (e.g. the live graph debugger) can find it.
+## At runtime (not in the editor), validates that both [member behavior_graph] and [member starting_node] are set; disables ticking and logs an error otherwise. Also registers this agent in [constant DEBUG_GROUP] so runtime tools (e.g. the live graph debugger) can find it.
 func _ready() -> void:
+	_update_process_flags()
 	if Engine.is_editor_hint():
 		return
 	if behavior_graph == null:
 		push_error("Behavior Graph not set for Behavior Agent %s" % self)
-		process_mode = Node.PROCESS_MODE_DISABLED
+		set_process(false)
+		set_physics_process(false)
 		return
 
 	_behavior_graph = behavior_graph.duplicate_deep(Resource.DEEP_DUPLICATE_ALL)
@@ -158,7 +176,8 @@ func _ready() -> void:
 
 	if starting_node == null:
 		push_error("Starting Node not set for Behavior Agent %s" % self)
-		process_mode = Node.PROCESS_MODE_DISABLED
+		set_process(false)
+		set_physics_process(false)
 		return
 
 	add_to_group(DEBUG_GROUP)
@@ -202,13 +221,11 @@ func _should_tick() -> bool:
 
 ## Ticks [member starting_node] every idle frame when [member graph_process_mode] is [constant ProcessThread.IDLE] (outside the editor).
 func _process(_delta: float) -> void:
-	if not Engine.is_editor_hint(): 
-		_execute_tick(_delta)
+	_execute_tick(_delta)
 
 ## Ticks [member starting_node] every physics frame when [member graph_process_mode] is [constant ProcessThread.PHYSICS] (outside the editor), forwarding the engine's own physics delta directly (bypassing [method _resolve_delta], which only applies to manual ticking).
 func _physics_process(_delta: float) -> void:
-	if not Engine.is_editor_hint(): 
-		_execute_tick(_delta)
+	_execute_tick(_delta)
 
 ## Manually ticks [member starting_node], provided [member enabled] is [code]true[/code]. Intended to be called by user code when [member graph_process_mode] is [constant ProcessThread.MANUAL].[br]
 ## [param delta] defaults to [code]-1[/code]: in that case [method _resolve_delta] falls back to the pre-existing [method Time.get_ticks_msec]-based system so time-based nodes keep working unattended. Pass an explicit delta (in seconds) to drive ticking with a known, fixed step instead.

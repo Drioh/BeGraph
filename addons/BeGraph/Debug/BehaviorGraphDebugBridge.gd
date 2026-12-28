@@ -6,7 +6,7 @@ class_name BehaviorGraphDebugBridge
 ## How often (seconds) agents are scanned and status/property/blackboard deltas are sent.
 @export var broadcast_interval : float = 0.5
 
-const RUNTIME_OVERLAY_SCENE : PackedScene = preload("res://addons/BeGraph/Debug/BehaviorGraphRuntimeOverlay.tscn")
+const RUNTIME_OVERLAY_SCENE_PATH : String = "res://addons/BeGraph/Debug/BehaviorGraphRuntimeOverlay.tscn"
 
 ## agent path (String) -> {"tick_times": Dictionary, "props": Dictionary, "bb": Dictionary} once announced.
 var _agent_state : Dictionary[String, Dictionary] = {}
@@ -25,7 +25,9 @@ func _ready() -> void:
 func _maybe_add_runtime_overlay() -> void:
 	if not ProjectSettings.get_setting("BeGraph/general_settings/runtime_debug_overlay_enabled", false):
 		return
-	add_child(RUNTIME_OVERLAY_SCENE.instantiate())
+	var scene := load(RUNTIME_OVERLAY_SCENE_PATH) as PackedScene
+	if scene != null:
+		add_child(scene.instantiate())
 
 func _broadcast() -> void:
 	var seen_paths : Dictionary = {}
