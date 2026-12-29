@@ -14,28 +14,32 @@ var label : String:
 		return "On %s" % s if s != "" else "Event (no signal)"
 
 var _target : Object = null
-var _callable : Callable
+var _connected_signal : StringName = &""
+var _callable : Callable = Callable()
 var _fired : bool = false
 var _active : bool = false
 
 func on_start() -> void:
+	_fired = false
+	_active = false
 	_target = _resolve_node(eval(&"node"))
 	var sig_name : StringName = eval(&"signal_name")
 	if _target == null:
 		abort("couldn't resolve node")
 		return
-	if not _target.has_signal(sig_name):
+	if sig_name == &"" or not _target.has_signal(sig_name):
 		abort("target node does not have signal '%s'" % sig_name)
 		return
 	
 	var arg_count : int = 0
 	for s in _target.get_signal_list():
-		if s["name"] == sig_name:
-			arg_count = s["args"].size()
+		if StringName(s["name"]) == sig_name:
+			arg_count = (s["args"] as Array).size()
 			break
-	_callable = _on_signal_fired.unbind(arg_count)
-	if not _target.is_connected(sig_name, _callable):
-		_target.connect(sig_name, _callable)
+	_connected_signal = sig_name
+	_callable = _on_signal_fired.unbind(arg_count) if arg_count > 0 else _on_signal_fired
+	if not _target.is_connected(_connected_signal, _callable):
+		_target.connect(_connected_signal, _callable)
 
 func tick(delta: float) -> Status:
 	if _target == null:
@@ -56,10 +60,14 @@ func _on_signal_fired() -> void:
 	_fired = true
 
 func on_end(_status: Status) -> void:
-	if _target != null and is_instance_valid(_target):
-		var sig_name : StringName = eval(&"signal_name")
-		if _target.is_connected(sig_name, _callable):
-			_target.disconnect(sig_name, _callable)
+	if _target != null and is_instance_valid(_target) and _connected_signal != &"" and _callable.is_valid():
+		if _target.is_connected(_connected_signal, _callable):
+			_target.disconnect(_connected_signal, _callable)
+	_target = null
+	_connected_signal = &""
+	_callable = Callable()
+	_fired = false
+	_active = false
 
 func set_instruction() -> String: return "On signal {signal_name} from {node}"
 func set_node_category() -> String: return "access_point_node"

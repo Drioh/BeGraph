@@ -34,6 +34,12 @@ func _on_abort_running(visited: Dictionary) -> void:
 	else:
 		_last_running_idx = -1
 
+func reset_runtime_state() -> void:
+	super.reset_runtime_state()
+	for step in steps:
+		if step != null:
+			step.reset_runtime_state()
+
 func _abort_previous_running(except_idx: int) -> void:
 	if _last_running_idx != -1 and _last_running_idx != except_idx and _last_running_idx < steps.size():
 		var prev : BehaviorNode = steps[_last_running_idx]

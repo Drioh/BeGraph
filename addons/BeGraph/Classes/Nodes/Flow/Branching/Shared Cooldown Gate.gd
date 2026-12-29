@@ -53,7 +53,8 @@ func _build_key(graph: BehaviorGraph, k: StringName) -> String:
 		CooldownScope.LOCAL:
 			return "local:%d:%s" % [graph.get_instance_id(), k]
 		CooldownScope.GRAPH_ASSET:
-			return "asset:%s:%s" % [graph.resource_path, k]
+			var asset_path : String = graph._source_path if not graph._source_path.is_empty() else graph.resource_path
+			return "asset:%s:%s" % [asset_path, k]
 		CooldownScope.CHANNEL:
 			var ch : StringName = eval(&"channel")
 			if ch == &"":

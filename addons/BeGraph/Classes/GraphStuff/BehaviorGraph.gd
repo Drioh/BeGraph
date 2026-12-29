@@ -47,6 +47,8 @@ var _agent_ref : WeakRef = weakref(null)
 
 ## O(1) runtime cache mapping absolute NodePath -> WeakRef(Node) for _resolve_node().
 var _resolved_nodes_cache : Dictionary[NodePath, WeakRef] = {}
+## Original .tres path preserved on runtime duplicates created via duplicate_deep().
+var _source_path : String = ""
 ## Set transiently when [method BehaviorNode.do_tick] breaks a synchronous cycle so callers do not enter forwarding mode.
 var _cycle_hit : bool = false
 
@@ -83,7 +85,7 @@ func add_node(node: BehaviorNode) -> void:
 func remove_node(node: BehaviorNode) -> void:
 	if node == null: return
 	
-	nodes.erase(node.resource_name)
+	nodes.erase(StringName(node.resource_name))
 
 ## Registers a visual [BehaviorFrame] in [member frames].
 func add_frame(frame: BehaviorFrame) -> void:
@@ -255,7 +257,7 @@ func rebuild_links() -> Array[Dictionary]:
 
 ## Prepares a freshly duplicated graph for execution: binds it to [param agent], rebuilds successor links from [member connections] and points every node back to this graph.
 func setup_runtime(agent: Node, source_graph: BehaviorGraph = null) -> void:
-	var graph_path : String = source_graph.resource_path if source_graph != null else resource_path
+	_source_path = source_graph.resource_path if source_graph != null else resource_path
 	var channel : StringName = agent.blackboard_channel_override if agent is BehaviorAgent else &""
 	var sources : Array[BlackboardVariable] = source_graph.blackboard if source_graph != null else blackboard
 	for i in mini(blackboard.size(), sources.size()):
@@ -263,7 +265,7 @@ func setup_runtime(agent: Node, source_graph: BehaviorGraph = null) -> void:
 		if src_var == null:
 			continue
 		if src_var.share_scope != BG.ShareScope.LOCAL:
-			blackboard[i] = BG.SharedBlackboard.resolve(src_var, graph_path, channel)
+			blackboard[i] = BG.SharedBlackboard.resolve(src_var, _source_path, channel)
 		bind_blackboard_variable(blackboard[i])
 	set_agent(agent)
 	_resolved_nodes_cache.clear()
@@ -285,6 +287,9 @@ func setup_runtime(agent: Node, source_graph: BehaviorGraph = null) -> void:
 
 ## Disconnects runtime blackboard listeners and clears runtime caches so this duplicated graph can be freed even when bound to shared [BlackboardVariable]s.
 func teardown_runtime() -> void:
+	for node in nodes.values():
+		if node != null and node.has_method(&"teardown_runtime"):
+			node.call(&"teardown_runtime")
 	for variable in blackboard:
 		if variable != null:
 			BG.set_signal(variable.value_changed, _on_bb_value_changed.bind(variable.name), false)

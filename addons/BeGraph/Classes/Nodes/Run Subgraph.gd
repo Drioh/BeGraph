@@ -68,15 +68,19 @@ func _build_runtime_graph() -> bool:
 		return false
 
 	var wanted : String = String(eval(&"access_point"))
-	var key : Array = [source, wanted]
+	var auto_share : bool = eval(&"share_blackboard") == true
+	var key : Array = [source, wanted, auto_share]
 
 	var runtime : BehaviorGraph
 	if _cache_key == key and _cached_runtime != null:
 		runtime = _cached_runtime
 		# Reset node states as if it was the first execution
 		for n : BehaviorNode in runtime.nodes.values():
-			n.last_status = -1
+			if n != null:
+				n.reset_runtime_state()
 	else:
+		if _cached_runtime != null:
+			_cached_runtime.teardown_runtime()
 		runtime = source.duplicate_deep(Resource.DEEP_DUPLICATE_ALL) as BehaviorGraph
 		runtime.setup_runtime(agent, source)
 		_cached_runtime = runtime
@@ -98,6 +102,13 @@ func _release_runtime_graph() -> void:
 	_runtime_graph = null
 	_entry = null
 	# _cached_runtime is retained for subsequent cycles
+
+func teardown_runtime() -> void:
+	_release_runtime_graph()
+	if _cached_runtime != null:
+		_cached_runtime.teardown_runtime()
+		_cached_runtime = null
+		_cache_key.clear()
 
 func _find_entry(graph : BehaviorGraph, wanted : String) -> BehaviorNode:
 	for n in graph.get_nodes_by_category("access_point_node"):

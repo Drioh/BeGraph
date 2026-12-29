@@ -143,7 +143,7 @@ func _get(property: StringName) -> Variant:
 	if not property.begins_with(BG.OBP):
 		return null
 
-	return bb_props[property]
+	return bb_props.get(property)
 
 func _set(property: StringName, value: Variant) -> bool:
 	if property == &"starting_point":
@@ -257,21 +257,22 @@ func get_overridable_property_list()->Array[Dictionary]:
 	var base_usage := PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_SCRIPT_VARIABLE | PROPERTY_USAGE_NIL_IS_VARIANT
 	var ret : Array[Dictionary]
 	for bb_var in behavior_graph.blackboard:
-		if not bb_var.export_variable: continue
+		if bb_var == null or not bb_var.export_variable: continue
 		
-		var prop_name : String = BG.OBP + "/" + bb_var.name
+		var prop_name : StringName = StringName(BG.OBP + "/" + String(bb_var.name))
 		if not bb_props.has(prop_name) or typeof(bb_props[prop_name]) != typeof(bb_var.value):
 			bb_props[prop_name] = bb_var.value
 			
 		ret.append({
-			"name": prop_name,
+			"name": String(prop_name),
 			"type": typeof(bb_var.value),
 			"hint": PROPERTY_HINT_NONE,
 			"hint_string": "",
 			"usage": base_usage
 		})
 	for bb_prop in bb_props.duplicate():
-		if behavior_graph.get_blackboard_property(bb_prop.get_slice("/", 1))== null:
+		var bb_var : BlackboardVariable = behavior_graph.get_blackboard_property(StringName(String(bb_prop).get_slice("/", 1)))
+		if bb_var == null or not bb_var.export_variable:
 			bb_props.erase(bb_prop)
 	return ret
 
@@ -296,7 +297,9 @@ func get_debug_graph() -> BehaviorGraph:
 	return _behavior_graph
 
 func get_debug_graph_info() -> Dictionary:
+	if behavior_graph == null:
+		return {"name": "", "path": ""}
 	return {
 		"name": behavior_graph.resource_name,
-		"path": behavior_graph.resource_path
+		"path": behavior_graph.resource_path,
 	}

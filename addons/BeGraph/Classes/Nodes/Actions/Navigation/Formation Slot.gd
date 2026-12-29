@@ -61,15 +61,17 @@ func tick(_delta: float) -> Status:
 	if _reserved_group_key != group_key:
 		_release_slot()
 
+	var now : float = Time.get_ticks_msec() * 0.001
+	for gk in _slot_groups.keys():
+		var grp : Dictionary = _slot_groups[gk]
+		for idx in grp.keys():
+			if now - float((grp[idx] as Dictionary).get("time", 0.0)) > SLOT_TTL_SECONDS:
+				grp.erase(idx)
+		if grp.is_empty() and gk != group_key:
+			_slot_groups.erase(gk)
 	if not _slot_groups.has(group_key):
 		_slot_groups[group_key] = {}
 	var slots : Dictionary = _slot_groups[group_key]
-
-	var now : float = Time.get_ticks_msec() * 0.001
-	for idx in slots.keys():
-		var info : Dictionary = slots[idx]
-		if now - float(info.get("time", 0.0)) > SLOT_TTL_SECONDS:
-			slots.erase(idx)
 
 	var count : int = maxi(1, int(eval(&"max_slots")))
 	var form : Formation = eval(&"formation") as Formation
@@ -105,7 +107,7 @@ func tick(_delta: float) -> Status:
 	graph.set_blackboard_value(out_k, target_pos)
 	return Status.SUCCESS
 
-func on_end(_status: Status) -> void:
+func _on_abort_running(_visited: Dictionary) -> void:
 	_release_slot()
 
 func _release_slot() -> void:
@@ -116,6 +118,8 @@ func _release_slot() -> void:
 		var self_id : int = agent.get_instance_id() if agent != null else (graph.get_instance_id() if graph != null else -1)
 		if int(slots.get(_reserved_slot, {}).get("owner", -2)) == self_id:
 			slots.erase(_reserved_slot)
+		if slots.is_empty():
+			_slot_groups.erase(_reserved_group_key)
 	_reserved_slot = -1
 	_reserved_group_key = ""
 

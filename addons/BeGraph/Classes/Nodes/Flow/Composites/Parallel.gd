@@ -7,10 +7,19 @@ const DISPLAY_INFO : String = "Ticks every successor on the same tick."
 
 enum Mode { THRESHOLD, ALL }
 
-@export var mode : Mode = Mode.THRESHOLD
-@export var threshold : int = 1
+@export var mode : Mode = Mode.THRESHOLD:
+	set(v):
+		if mode == v:
+			return
+		mode = v
+		notify_property_list_changed()
+@export_range(1, 32, 1, "or_greater") var threshold : int = 1
 
 var _finished_children : Dictionary = {}
+
+func _validate_property(property: Dictionary) -> void:
+	if property["name"] == "threshold" and mode != Mode.THRESHOLD:
+		property["usage"] &= ~PROPERTY_USAGE_EDITOR
 
 func on_start() -> void:
 	_finished_children.clear()
@@ -33,7 +42,7 @@ func _abort_remaining_children() -> void:
 
 func tick(delta: float) -> Status:
 	var current_mode : Mode = eval(&"mode") as Mode
-	var required : int = _next_ref.size() if current_mode == Mode.ALL else eval(&"threshold") as int
+	var required : int = _next_ref.size() if current_mode == Mode.ALL else clampi(int(eval(&"threshold")), 1, maxi(1, _next_ref.size()))
 	var successes : int = 0
 	var failures : int = 0
 	

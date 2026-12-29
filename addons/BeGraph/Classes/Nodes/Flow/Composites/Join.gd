@@ -35,6 +35,10 @@ func _reset_join() -> void:
 	_last_tick_id = -1
 	_last_forwarded_status = Status.RUNNING
 
+func abort_running(visited: Dictionary = {}) -> void:
+	_reset_join()
+	super.abort_running(visited)
+
 func _on_abort_running(_visited: Dictionary) -> void:
 	_reset_join()
 

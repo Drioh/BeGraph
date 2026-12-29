@@ -10,6 +10,7 @@ const DISPLAY_INFO : String = "Waits until a specific signal is emitted on the t
 
 var _target_obj : Object = null
 var _sig_name : StringName = &""
+var _sig_cb : Callable = Callable()
 var _fired : bool = false
 
 func on_start() -> void:
@@ -23,9 +24,15 @@ func on_start() -> void:
 	if _sig_name == &"" or not _target_obj.has_signal(_sig_name):
 		abort("target node does not have signal '%s'" % _sig_name)
 		return
-		
-	if not _target_obj.is_connected(_sig_name, _on_signal_fired):
-		_target_obj.connect(_sig_name, _on_signal_fired, CONNECT_ONE_SHOT)
+	
+	var argc : int = 0
+	for s in _target_obj.get_signal_list():
+		if StringName(s["name"]) == _sig_name:
+			argc = (s["args"] as Array).size()
+			break
+	_sig_cb = _on_signal_fired.unbind(argc) if argc > 0 else _on_signal_fired
+	if not _target_obj.is_connected(_sig_name, _sig_cb):
+		_target_obj.connect(_sig_name, _sig_cb, CONNECT_ONE_SHOT)
 
 func tick(_delta: float) -> Status:
 	if _fired:
@@ -36,10 +43,12 @@ func _on_signal_fired() -> void:
 	_fired = true
 
 func on_end(_status: Status) -> void:
-	if _target_obj != null and is_instance_valid(_target_obj):
-		if _target_obj.is_connected(_sig_name, _on_signal_fired):
-			_target_obj.disconnect(_sig_name, _on_signal_fired)
+	if _target_obj != null and is_instance_valid(_target_obj) and _sig_cb.is_valid():
+		if _target_obj.is_connected(_sig_name, _sig_cb):
+			_target_obj.disconnect(_sig_name, _sig_cb)
 	_target_obj = null
+	_sig_name = &""
+	_sig_cb = Callable()
 
 func set_instruction() -> String: return "Wait for signal {signal_name} on node {node}"
 func set_node_category() -> String: return "action_node"

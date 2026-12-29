@@ -230,9 +230,14 @@ func _decorator_time_limit(delta: float) -> Status:
 	var elapsed : float = float(_dec_state.get("elapsed", 0.0)) + delta
 	_dec_state["elapsed"] = elapsed
 	var limit : float = float(decorator.get("seconds", 0.0))
-	if limit > 0.0 and elapsed >= limit:
+	var timed_out : bool = limit > 0.0 and elapsed >= limit
+	if timed_out and int(decorator.get("on_timeout", 0)) == 0:
+		_on_abort_running({})
 		return Status.FAILURE
-	return tick(delta)
+	var status : Status = tick(delta)
+	if timed_out and status != Status.RUNNING and status != Status.ERROR:
+		return Status.FAILURE
+	return status
 
 func _decorator_cooldown(delta: float) -> Status:
 	var cd : float = float(_dec_state.get("cooldown", -1.0))
@@ -250,15 +255,23 @@ func _decorator_cooldown(delta: float) -> Status:
 			_dec_state["cooldown"] = float(decorator.get("seconds", 0.0))
 	return status
 
+func _is_delay_before() -> bool:
+	return supports_decorator() and String(decorator.get("type", "none")) == "delay" and int(decorator.get("delay_mode", 0)) == 0
+
 func _decorator_delay(delta: float) -> Status:
 	var mode : int = int(decorator.get("delay_mode", 0))
 	var secs : float = float(decorator.get("seconds", 0.0))
 
 	if mode == 0: # Before
-		var elapsed : float = float(_dec_state.get("elapsed", 0.0))
-		if elapsed < secs:
-			_dec_state["elapsed"] = elapsed + delta
-			return Status.RUNNING
+		if not bool(_dec_state.get("started", false)):
+			var elapsed : float = float(_dec_state.get("elapsed", 0.0)) + delta
+			if elapsed < secs:
+				_dec_state["elapsed"] = elapsed
+				return Status.RUNNING
+			_dec_state["started"] = true
+			on_start()
+			if last_status == Status.ERROR:
+				return Status.ERROR
 		return tick(delta)
 
 	# After
@@ -443,8 +456,10 @@ func abort_running(visited: Dictionary = {}) -> void:
 	if last_status == Status.RUNNING or _forwarding_next:
 		_forwarding_next = false
 		if last_status == Status.RUNNING:
+			var deferred_unstarted : bool = _is_delay_before() and not bool(_dec_state.get("started", false))
 			last_status = Status.FAILURE
-			on_end(Status.FAILURE)
+			if not deferred_unstarted:
+				on_end(Status.FAILURE)
 			_reset_decorator_state()
 			_on_abort_running(visited)
 
@@ -466,6 +481,14 @@ func abort_running(visited: Dictionary = {}) -> void:
 ## Override in composite/flow nodes (e.g. Selector, Sequence, Parallel, Run Subgraph, BehaviorFrame) to clean up internal state when aborted externally.
 func _on_abort_running(_visited: Dictionary) -> void:
 	pass
+
+## Resets per-execution runtime state (used when reusing a cached subgraph runtime).
+func reset_runtime_state() -> void:
+	last_status = -1
+	last_ticked_condition = -1
+	_forwarding_next = false
+	_dec_state.clear()
+	_on_abort_running({})
 
 ## Public entry point used to run this node: guards against synchronous cycles ([member _in_tick]), invokes [method tick] (via [method _tick_with_decorator]), handles lifecycle hooks/mute/breakpoint, forwards linear chains ([member _forwarding_next]), and records [member last_status]/[member last_tick_time] for the live debugger.[br]
 ## Pass [param propagate_next] = [code]false[/code] when executing inline as a step inside a [BehaviorSequenceBlock].
@@ -510,12 +533,12 @@ func _do_tick_inner(delta: float, propagate_next: bool) -> Status:
 	if last_status != Status.RUNNING:
 		last_status = -1
 		_reset_decorator_state()
-		on_start()
-		
-		if last_status == Status.ERROR:
-			last_tick_time = Time.get_ticks_msec()
-			on_end(Status.ERROR)
-			return Status.ERROR
+		if not _is_delay_before():
+			on_start()
+			if last_status == Status.ERROR:
+				last_tick_time = Time.get_ticks_msec()
+				on_end(Status.ERROR)
+				return Status.ERROR
 
 	var status : Status = _tick_with_decorator(delta)
 
@@ -553,24 +576,27 @@ func _tick_with_decorator(delta: float) -> Status:
 
 ## Adds [param n] as a successor of this node. If [member output] is [code]true[/code] (no [member conditions] set), [param n] is appended to [member _next_ref] (unless already present); [param from_port] is unused in this case. Otherwise, [param n] becomes the successor of the condition at index [param from_port], replacing any previous one.
 func add_next(n : BehaviorNode, from_port : int) -> void:
+	var target_name := StringName(n.resource_name)
 	if output:
-		if _next_ref.has(n.resource_name):
+		if _next_ref.has(target_name):
 			return
 		if not allows_multiple_outputs:
 			_next_ref.clear()
-		_next_ref.append(n.resource_name)
-		
-	else:
+		_next_ref.append(target_name)
+	elif from_port >= 0 and from_port < conditions.size():
 		var current : StringName = conditions[from_port]["next"] if conditions[from_port]["next"] else &""
-		if current == &"" or current != n.resource_name: 
-			conditions[from_port]["next"] = n.resource_name
+		if current == &"" or current != target_name:
+			conditions[from_port]["next"] = target_name
 
-## Removes [param n] as a successor of this node (see [method add_next] for how successors are stored depending on [member output]/[member conditions]). Also prunes any dead (freed) weak references found along the way.
+## Removes [param n] as a successor of this node (see [method add_next] for how successors are stored depending on [member output]/[member conditions]).
 func remove_next(n : BehaviorNode, from_port : int) -> void:
+	var target_name := StringName(n.resource_name)
 	if output:
-		_next_ref.erase(n.resource_name)
-	elif conditions[from_port]["next"] == n.resource_name:
-		conditions[from_port]["next"] = null
+		_next_ref.erase(target_name)
+	elif from_port >= 0 and from_port < conditions.size():
+		var current : StringName = conditions[from_port]["next"] if conditions[from_port]["next"] else &""
+		if current == target_name:
+			conditions[from_port]["next"] = null
 
 ## Ticks the successor stored at [param index] inside [member _next_ref] and returns its [enum Status]. Routes through [method do_tick] (rather than calling [method tick] directly) so the successor's status/tick-time gets recorded.
 func tick_next(delta:float,index:int = 0) -> Status:
